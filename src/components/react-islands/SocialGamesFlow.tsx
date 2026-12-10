@@ -16,7 +16,7 @@ import {
   type SgMyBookingRecord,
 } from "@/lib/social-games-my-booking-demo";
 import { sgCreatePendingBooking, sgLookupOrders, type SgGuestOrder } from "@/lib/sg-api-client";
-import { SG_BODY, SG_CTA, SG_LABEL } from "@/lib/social-games-ui-classes";
+import { SG_BODY, SG_CTA, SG_CTA_OUTLINE, SG_LABEL } from "@/lib/social-games-ui-classes";
 import { withBase } from "@/lib/utils";
 import {
   findDemoSlot,
@@ -746,14 +746,28 @@ export default function SocialGamesFlow() {
 
           {paymentError ? <p className={`${SG_BODY} text-[#8B1538]`}>{paymentError}</p> : null}
 
-          <button
-            type="button"
-            disabled={!selectedBankId}
-            onClick={() => setTransferReminderOpen(true)}
-            className={`mt-stack-md w-full min-w-0 disabled:cursor-not-allowed disabled:opacity-45 ${SG_CTA}`}
-          >
-            {t("socialGames.payment.submitOrder")}
-          </button>
+          <div className="mt-stack-md flex flex-col gap-3 sm:flex-row">
+            <button
+              type="button"
+              onClick={() => {
+                setPaymentError(null);
+                setBankDetailsOpen(false);
+                setTransferReminderOpen(false);
+                setView("form");
+              }}
+              className={`w-full min-w-0 sm:flex-1 ${SG_CTA_OUTLINE}`}
+            >
+              {t("socialGames.form.back")}
+            </button>
+            <button
+              type="button"
+              disabled={!selectedBankId}
+              onClick={() => setTransferReminderOpen(true)}
+              className={`w-full min-w-0 disabled:cursor-not-allowed disabled:opacity-45 sm:flex-1 ${SG_CTA}`}
+            >
+              {t("socialGames.payment.submitOrder")}
+            </button>
+          </div>
         </div>
 
         {bankDetailsOpen && selectedBank ? (
@@ -835,6 +849,9 @@ export default function SocialGamesFlow() {
               }}
             >
               {t("socialGames.form.myBooking")}
+            </button>
+            <button type="button" className={`w-full min-w-0 ${SG_CTA_OUTLINE}`} onClick={() => setView("landing")}>
+              {t("socialGames.form.back")}
             </button>
           </div>
         ) : formStep === 1 ? (
