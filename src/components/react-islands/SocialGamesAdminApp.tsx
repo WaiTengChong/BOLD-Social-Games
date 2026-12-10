@@ -323,7 +323,10 @@ export default function SocialGamesAdminApp({ view }: { view: SgViewId }) {
       {view === "content" ? (
         <SgPanel>
           <h2 className="sg-font-heading font-display text-headline-sm uppercase text-primary">Draft → publish</h2>
-          <p className={`mt-2 ${SG_BODY} text-on-surface-variant`}>Draft hidden on /social-games until publish</p>
+          <p className={`mt-2 ${SG_BODY} text-on-surface-variant`}>
+            Draft hidden on /social-games until publish. JSON fields: venueName, locationText, descriptionText,
+            rateMopPerPerson, gallery (url, alt), banks (id, labels, iconSrc, accountLinesEn/Zh).
+          </p>
           <textarea
             className={`mt-4 min-h-48 w-full border border-outline-variant/60 bg-surface p-4 font-mono text-xs outline-none focus:border-primary`}
             value={contentDraft}

@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { getPool, closePool } from "./pool";
+import { SG_DEFAULT_CONTENT } from "../social-games/default-content";
 
 const ADMIN_HASH = "$2b$10$vVoEShkFoDeZj4sxVAYTyOPqYjm63BpAk4TGBZ81/bv/OyRyU2qPy";
 
@@ -13,14 +14,13 @@ async function main() {
     ["sgadmin", ADMIN_HASH],
   );
 
-  const sgDefaultContent = {
-    venueName: "Social Games Lounge",
-    locationText: "Lisboeta Macau — demo venue copy for UAT",
-    gallery: [],
-  };
   await pool.query(
-    `UPDATE sg_content SET draft_payload = $1::jsonb, published_payload = $1::jsonb WHERE id = 1`,
-    [JSON.stringify(sgDefaultContent)],
+    `UPDATE sg_content
+     SET draft_payload = $1::jsonb, published_payload = $1::jsonb
+     WHERE id = 1
+       AND draft_payload = '{}'::jsonb
+       AND published_payload = '{}'::jsonb`,
+    [JSON.stringify(SG_DEFAULT_CONTENT)],
   );
 
   const sgDemoSessions = [

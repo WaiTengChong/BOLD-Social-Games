@@ -2,48 +2,42 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { MessageKey } from "@/lib/i18n";
 import { Check, ChevronLeft, ChevronRight, MapPin, Minus, Plus, Users, Volume2, VolumeX } from "lucide-react";
 import { SOCIAL_GAMES_DEFAULT_DIAL_CODE, SOCIAL_GAMES_PHONE_DIAL_CODES } from "@/lib/phone-codes";
-import { SOCIAL_GAMES_GALLERY, SOCIAL_GAMES_LANDING_VIDEO_OPTIONS, VIDEOS } from "@/lib/photos";
-import { sgApiBaseUrl, sgApiEnabled } from "@/lib/sg-api-client";
-import { socialGamesAmountMop, SOCIAL_GAMES_RATE_MOP } from "@/lib/social-games-pricing";
-import { findSgBank, SG_BANK_OPTIONS, type SgBankId } from "@/lib/social-games-bank-transfer";
+import { SOCIAL_GAMES_LANDING_VIDEO_OPTIONS, VIDEOS } from "@/lib/photos";
 import {
-  SG_MY_BOOKING_DEMO_PHONE_MULTI,
-  SG_MY_BOOKING_DEMO_PHONE_SUCCESS,
-  SG_MY_BOOKING_DEMO_PHONE_WAITING,
-  sgMyBookingDemoLookup,
+  sgApiEnabled,
+  sgCreatePendingBooking,
+  sgFetchJson,
+  sgLookupOrders,
+  type SgApiSessionRow,
+  type SgGuestOrder,
+} from "@/lib/sg-api-client";
+import {
+  parseSgGuestPublishedContent,
+  sgGuestAmountMop,
+  type SgGuestGalleryItem,
+  type SgGuestPublishedContent,
+} from "@/lib/sg-guest-content";
+import {
   sgMyBookingOrdersForDisplay,
   sgMyBookingRecordFromGuestOrder,
   type SgMyBookingRecord,
 } from "@/lib/social-games-my-booking-demo";
-import { sgCreatePendingBooking, sgLookupOrders, type SgGuestOrder } from "@/lib/sg-api-client";
 import { SG_BODY, SG_CTA, SG_LABEL } from "@/lib/social-games-ui-classes";
-import { withBase } from "@/lib/utils";
-import {
-  findDemoSlot,
-  SOCIAL_GAMES_DEMO_BOOKED_SEATS,
-  SOCIAL_GAMES_DEMO_SLOTS,
-  SOCIAL_GAMES_SESSION_CAPACITY,
-  socialGamesRemainingSeats,
-  type SocialGamesDemoSlot,
-} from "@/lib/social-games-demo-slots";
 import { useLocale } from "@/lib/use-locale";
 
 type View = "landing" | "form" | "myBooking" | "payment" | "success";
 
-type ApiSessionRow = {
-  id: string;
-  date: string;
-  time: string;
-  capacity: number;
-  booked: number;
-  closed: boolean;
-};
 type FormStep = 1 | 2;
 
-const PLACEHOLDER_VENUE_KEY = "socialGames.placeholder.venue" as const;
-const PLACEHOLDER_LOCATION_KEY = "socialGames.placeholder.location" as const;
+type GuestSlotRow = {
+  id: string;
+  dateIso: string;
+  time24: string;
+  booked: number;
+  capacity: number;
+};
 
-const REMAINING_OPEN = socialGamesRemainingSeats();
+type GuestBootstrapState = "loading" | "ready" | "error" | "unconfigured";
 
 /** Form: full width + padding on mobile; ~70% centered on md+. */
 const SG_FORM_SHELL =
@@ -66,7 +60,7 @@ function step2Complete(headcount: number, phone: string, remaining: number): boo
 const SG_SEAT_SELECTED =
   "border-[#8B1538]/50 bg-[#8B1538] text-white";
 
-function formatSlotDate(slot: SocialGamesDemoSlot, locale: "en" | "zh"): string {
+function formatSlotDate(slot: Pick<GuestSlotRow, "dateIso">, locale: "en" | "zh"): string {
   const tag = locale === "zh" ? "zh-Hant" : "en";
   return new Intl.DateTimeFormat(tag, { weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(
     new Date(`${slot.dateIso}T12:00:00`),
@@ -268,12 +262,15 @@ function LandingView({ onBook }: { onBook: () => void }) {
 
 function SocialGamesGallery({
   t,
+  images,
 }: {
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
+  images: readonly SgGuestGalleryItem[];
 }) {
   const [index, setIndex] = useState(0);
-  const count = SOCIAL_GAMES_GALLERY.length;
-  const current = SOCIAL_GAMES_GALLERY[index]!;
+  const count = images.length;
+  if (count === 0) return null;
+  const current = images[index]!;
 
   const go = (delta: number) => {
     setIndex((i) => (i + delta + count) % count);
@@ -312,7 +309,7 @@ function SocialGamesGallery({
       </div>
       {count > 1 ? (
         <div className="mt-3 flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {SOCIAL_GAMES_GALLERY.map((img, i) => (
+          {images.map((img, i) => (
             <button
               key={`${img.src}-${i}`}
               type="button"
@@ -338,32 +335,73 @@ function SocialGamesGallery({
 
 function VenueBlock({
   t,
+  content,
 }: {
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
+  content: SgGuestPublishedContent;
 }) {
   return (
     <div className={`mt-4 space-y-2 ${SG_BODY} text-on-surface`}>
+      {content.descriptionText ? (
+        <p>
+          <span className={`block ${SG_LABEL}`}>{t("socialGames.placeholder.descriptionLabel")}</span>
+          {content.descriptionText}
+        </p>
+      ) : null}
       <p className="flex items-start gap-2">
         <MapPin className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
         <span>
           <span className={`block ${SG_LABEL}`}>{t("socialGames.placeholder.venueLabel")}</span>
-          {t(PLACEHOLDER_VENUE_KEY)}
+          {content.venueName}
         </span>
       </p>
       <p>
         <span className={`block ${SG_LABEL}`}>{t("socialGames.placeholder.locationLabel")}</span>
-        {t(PLACEHOLDER_LOCATION_KEY)}
+        {content.locationText}
       </p>
     </div>
   );
 }
 
+function GuestApiUnavailable({
+  t,
+  state,
+  onBack,
+}: {
+  t: (key: MessageKey, vars?: Record<string, string | number>) => string;
+  state: Exclude<GuestBootstrapState, "ready" | "loading">;
+  onBack?: () => void;
+}) {
+  return (
+    <div className={SG_FORM_SHELL}>
+      <div className="border border-outline-variant/40 bg-surface-container-lowest p-margin-mobile md:p-8" role="alert">
+        <h2 className="sg-font-heading font-display text-headline-md uppercase text-primary">{t("socialGames.unavailable.title")}</h2>
+        <p className={`mt-3 ${SG_BODY} text-on-surface-variant`}>{t("socialGames.unavailable.body")}</p>
+        {state === "unconfigured" ? (
+          <p className={`mt-2 ${SG_BODY} text-on-surface-variant`}>{t("socialGames.unavailable.configure")}</p>
+        ) : null}
+        {onBack ? (
+          <button
+            type="button"
+            className={`mt-stack-md w-full min-w-0 border border-outline-variant/60 bg-surface px-6 py-4 font-display text-headline-sm uppercase tracking-widest text-on-surface`}
+            onClick={onBack}
+          >
+            {t("socialGames.myBooking.back")}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function SeatMap({
+  capacity,
   bookedCount,
   selectedOpenCount,
   maxSelectable,
   t,
 }: {
+  capacity: number;
   bookedCount: number;
   selectedOpenCount: number;
   maxSelectable: number;
@@ -372,7 +410,7 @@ function SeatMap({
   const seats = useMemo(() => {
     const list: ("booked" | "open" | "selected")[] = [];
     let openIndex = 0;
-    for (let i = 0; i < SOCIAL_GAMES_SESSION_CAPACITY; i++) {
+    for (let i = 0; i < capacity; i++) {
       if (i < bookedCount) {
         list.push("booked");
       } else if (openIndex < selectedOpenCount) {
@@ -384,7 +422,7 @@ function SeatMap({
       }
     }
     return list;
-  }, [bookedCount, selectedOpenCount]);
+  }, [bookedCount, capacity, selectedOpenCount]);
 
   return (
     <div className="min-w-0">
@@ -431,8 +469,11 @@ export default function SocialGamesFlow() {
   const [headcount, setHeadcount] = useState(1);
   const [dialCode, setDialCode] = useState(SOCIAL_GAMES_DEFAULT_DIAL_CODE);
   const [phone, setPhone] = useState("");
-  const [apiSessions, setApiSessions] = useState<ApiSessionRow[] | null>(null);
-  const [selectedBankId, setSelectedBankId] = useState<SgBankId | null>(null);
+  const [guestBootstrap, setGuestBootstrap] = useState<GuestBootstrapState>("loading");
+  const [publishedContent, setPublishedContent] = useState<SgGuestPublishedContent | null>(null);
+  const [apiSessions, setApiSessions] = useState<SgApiSessionRow[] | null>(null);
+  const [selectedBankId, setSelectedBankId] = useState<string | null>(null);
+  const [myBookingLoadError, setMyBookingLoadError] = useState(false);
   const [bankDetailsOpen, setBankDetailsOpen] = useState(false);
   const [transferReminderOpen, setTransferReminderOpen] = useState(false);
   const [orderId, setOrderId] = useState<string | null>(null);
@@ -448,47 +489,58 @@ export default function SocialGamesFlow() {
   const [myBookingBusy, setMyBookingBusy] = useState(false);
 
   useEffect(() => {
-    if (!sgApiEnabled()) return;
-    void fetch(`${sgApiBaseUrl()}/social-games/sessions`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((rows) => {
-        if (Array.isArray(rows)) setApiSessions(rows as ApiSessionRow[]);
-      })
-      .catch(() => undefined);
+    if (!sgApiEnabled()) {
+      setGuestBootstrap("unconfigured");
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const [contentRes, sessionsRes] = await Promise.all([
+        sgFetchJson<unknown>("/social-games/content"),
+        sgFetchJson<SgApiSessionRow[]>("/social-games/sessions"),
+      ]);
+      if (cancelled) return;
+      if (!contentRes.ok || !sessionsRes.ok) {
+        setGuestBootstrap("error");
+        return;
+      }
+      const parsed = parseSgGuestPublishedContent(contentRes.data);
+      if (!parsed || !Array.isArray(sessionsRes.data)) {
+        setGuestBootstrap("error");
+        return;
+      }
+      setPublishedContent(parsed);
+      setApiSessions(sessionsRes.data);
+      setGuestBootstrap("ready");
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const sessionRows = useMemo(() => {
-    if (apiSessions?.length) {
-      return apiSessions
-        .filter((s) => !s.closed)
-        .map((s) => ({
-          id: s.id,
-          dateIso: s.date,
-          time24: s.time,
-          booked: s.booked,
-          capacity: s.capacity,
-        }));
-    }
-    return SOCIAL_GAMES_DEMO_SLOTS.map((s) => ({
-      ...s,
-      booked: SOCIAL_GAMES_DEMO_BOOKED_SEATS,
-      capacity: SOCIAL_GAMES_SESSION_CAPACITY,
-    }));
-  }, [apiSessions]);
+  const sessionRows = useMemo((): GuestSlotRow[] => {
+    if (guestBootstrap !== "ready" || !apiSessions) return [];
+    return apiSessions
+      .filter((s) => !s.closed)
+      .map((s) => ({
+        id: s.id,
+        dateIso: s.date,
+        time24: s.time,
+        booked: s.booked,
+        capacity: s.capacity,
+      }));
+  }, [apiSessions, guestBootstrap]);
 
-  const selectedSession = sessionRows.find((s) => s.id === selectedSlotId);
-  const selectedSlot = selectedSession
-    ? ({ id: selectedSession.id, dateIso: selectedSession.dateIso, time24: selectedSession.time24 } satisfies SocialGamesDemoSlot)
-    : findDemoSlot(selectedSlotId);
+  const selectedSession = sessionRows.find((s) => s.id === selectedSlotId) ?? null;
+  const selectedSlot = selectedSession;
   const date = selectedSlot?.dateIso ?? "";
   const time = selectedSlot?.time24 ?? "";
 
-  const remainingForSlot = selectedSession
-    ? Math.max(0, selectedSession.capacity - selectedSession.booked)
-    : REMAINING_OPEN;
+  const remainingForSlot = selectedSession ? Math.max(0, selectedSession.capacity - selectedSession.booked) : 0;
 
+  const rateMop = publishedContent?.rateMopPerPerson ?? 0;
   const safeHeadcount = headcount >= 1 ? headcount : 0;
-  const amountMop = socialGamesAmountMop(safeHeadcount);
+  const amountMop = rateMop > 0 ? sgGuestAmountMop(safeHeadcount, rateMop) : 0;
   const headcountAtMin = headcount <= 1;
   const headcountAtMax = headcount >= remainingForSlot;
 
@@ -528,23 +580,20 @@ export default function SocialGamesFlow() {
 
   async function runMyBookingSearch() {
     const digits = stripPhone(myBookingPhone);
-    if (!digits) return;
+    if (!digits || !sgApiEnabled()) return;
     setMyBookingBusy(true);
     setMyBookingNotFound(false);
+    setMyBookingLoadError(false);
     setMyBookingOrders(null);
-    if (sgApiEnabled()) {
-      const rows = await sgLookupOrders({ phone: digits });
-      if (!rows?.length) setMyBookingNotFound(true);
-      else setMyBookingOrders(sgMyBookingOrdersForDisplay(rows.map(sgMyBookingRecordFromGuestOrder)));
-    } else {
-      const result = sgMyBookingDemoLookup(digits);
-      if (result.kind === "not_found") setMyBookingNotFound(true);
-      else setMyBookingOrders(sgMyBookingOrdersForDisplay(result.orders));
-    }
+    const rows = await sgLookupOrders({ phone: digits });
+    if (rows === null) setMyBookingLoadError(true);
+    else if (!rows.length) setMyBookingNotFound(true);
+    else setMyBookingOrders(sgMyBookingOrdersForDisplay(rows.map(sgMyBookingRecordFromGuestOrder)));
     setMyBookingBusy(false);
   }
 
-  const selectedBank = findSgBank(selectedBankId);
+  const bankOptions = publishedContent?.banks ?? [];
+  const selectedBank = bankOptions.find((b) => b.id === selectedBankId);
 
   async function finalizePendingOrder() {
     setPaymentError(null);
@@ -599,6 +648,25 @@ export default function SocialGamesFlow() {
   }
 
   if (view === "myBooking") {
+    if (guestBootstrap === "loading") {
+      return (
+        <div className={SG_FORM_SHELL}>
+          <p className={SG_BODY}>{t("socialGames.myBooking.search")}…</p>
+        </div>
+      );
+    }
+    if (guestBootstrap !== "ready") {
+      return (
+        <GuestApiUnavailable
+          t={t}
+          state={guestBootstrap === "unconfigured" ? "unconfigured" : "error"}
+          onBack={() => {
+            setView("form");
+            setBookingStarted(false);
+          }}
+        />
+      );
+    }
     return (
       <MyBookingPage
         t={t}
@@ -608,6 +676,7 @@ export default function SocialGamesFlow() {
         onPhoneChange={setMyBookingPhone}
         busy={myBookingBusy}
         notFound={myBookingNotFound}
+        loadError={myBookingLoadError}
         orders={myBookingOrders}
         onSearch={() => void runMyBookingSearch()}
         onBack={() => {
@@ -645,6 +714,15 @@ export default function SocialGamesFlow() {
   }
 
   if (view === "payment") {
+    if (!publishedContent || guestBootstrap !== "ready") {
+      return (
+        <GuestApiUnavailable
+          t={t}
+          state={guestBootstrap === "unconfigured" ? "unconfigured" : "error"}
+          onBack={() => setView("form")}
+        />
+      );
+    }
     const bankLines =
       selectedBank && locale === "zh" ? selectedBank.accountLinesZh : selectedBank?.accountLinesEn ?? [];
     return (
@@ -652,25 +730,20 @@ export default function SocialGamesFlow() {
         <header className="bold-page-header">
           <h1>{t("socialGames.payment.title")}</h1>
           <p>{t("socialGames.payment.subtitle")}</p>
-          {!sgApiEnabled() ? (
-            <p className="bold-demo-badge" role="status">
-              {t("socialGames.payment.demoBadge")}
-            </p>
-          ) : null}
         </header>
 
         <div className="space-y-4 border border-outline-variant/40 bg-surface-container-lowest p-margin-mobile md:p-8">
           <dl className={`space-y-3 ${SG_BODY}`}>
             <Row label={t("socialGames.field.people")} value={String(safeHeadcount)} />
             <Row label={t("socialGames.field.phone")} value={`+${dialCode} ${phone}`} />
-            <Row label={t("socialGames.payment.rate")} value={t("socialGames.payment.rateValue")} />
+            <Row label={t("socialGames.payment.rate")} value={t("socialGames.payment.rateValue", { rate: rateMop })} />
             <Row label={t("socialGames.payment.total")} value={amountLabel} emphasize />
           </dl>
           <p className={`${SG_BODY} text-on-surface-variant`}>{t("socialGames.payment.noCharge")}</p>
 
           <p className={SG_LABEL}>{t("socialGames.payment.selectBank")}</p>
           <div className="grid grid-cols-2 gap-3 sm:gap-4">
-            {SG_BANK_OPTIONS.map((bank) => {
+            {bankOptions.map((bank) => {
               const selected = selectedBankId === bank.id;
               const label = locale === "zh" ? bank.labelZh : bank.labelEn;
               return (
@@ -685,7 +758,7 @@ export default function SocialGamesFlow() {
                     selected ? "border-primary bg-primary-container/30 ring-2 ring-primary/40" : "border-outline-variant/50 bg-surface hover:border-outline-variant"
                   }`}
                 >
-                  <img src={withBase(`/${bank.iconSrc}`)} alt="" className="size-16 object-contain md:size-20" />
+                  <img src={bank.iconSrc} alt="" className="size-16 object-contain md:size-20" />
                   <span className={`text-center ${SG_BODY} text-on-surface`}>{label}</span>
                 </button>
               );
@@ -754,6 +827,24 @@ export default function SocialGamesFlow() {
     );
   }
 
+  if (guestBootstrap === "loading") {
+    return (
+      <div className={SG_FORM_SHELL}>
+        <p className={SG_BODY}>Loading…</p>
+      </div>
+    );
+  }
+
+  if (guestBootstrap !== "ready" || !publishedContent) {
+    return (
+      <GuestApiUnavailable
+        t={t}
+        state={guestBootstrap === "unconfigured" ? "unconfigured" : "error"}
+        onBack={() => setView("landing")}
+      />
+    );
+  }
+
   return (
     <div className={SG_FORM_SHELL}>
       <header className="bold-page-header">
@@ -762,8 +853,8 @@ export default function SocialGamesFlow() {
       </header>
 
       <div className="border border-outline-variant/40 bg-surface-container-lowest p-margin-mobile md:p-8">
-        <SocialGamesGallery t={t} />
-        <VenueBlock t={t} />
+        <SocialGamesGallery t={t} images={publishedContent.gallery} />
+        <VenueBlock t={t} content={publishedContent} />
 
         {!bookingStarted ? (
           <div className="mt-stack-md flex min-w-0 flex-col gap-3">
@@ -785,6 +876,9 @@ export default function SocialGamesFlow() {
           </div>
         ) : formStep === 1 ? (
           <div className="mt-stack-md min-w-0">
+            {sessionRows.length === 0 ? (
+              <p className={`${SG_BODY} text-on-surface-variant`}>{t("socialGames.sessions.empty")}</p>
+            ) : null}
             <div className="space-y-2" role="radiogroup" aria-label={t("socialGames.form.step1Hint")}>
               {sessionRows.map((slot) => {
                 const selected = selectedSlotId === slot.id;
@@ -862,7 +956,8 @@ export default function SocialGamesFlow() {
             ) : null}
 
             <SeatMap
-              bookedCount={selectedSession?.booked ?? SOCIAL_GAMES_DEMO_BOOKED_SEATS}
+              capacity={selectedSession?.capacity ?? 0}
+              bookedCount={selectedSession?.booked ?? 0}
               selectedOpenCount={headcount}
               maxSelectable={remainingForSlot}
               t={t}
@@ -932,7 +1027,7 @@ export default function SocialGamesFlow() {
             </Field>
 
             <p className={`${SG_BODY} text-on-surface-variant`}>
-              {t("socialGames.form.ratePreview", { rate: SOCIAL_GAMES_RATE_MOP })}
+              {t("socialGames.form.ratePreview", { rate: rateMop })}
             </p>
             <p className={`${SG_BODY} text-on-surface-variant`}>{t("socialGames.form.phoneTransferHint")}</p>
 
@@ -967,6 +1062,7 @@ function MyBookingPage({
   onPhoneChange,
   busy,
   notFound,
+  loadError,
   orders,
   onSearch,
   onBack,
@@ -978,6 +1074,7 @@ function MyBookingPage({
   onPhoneChange: (v: string) => void;
   busy: boolean;
   notFound: boolean;
+  loadError: boolean;
   orders: SgMyBookingRecord[] | null;
   onSearch: () => void;
   onBack: () => void;
@@ -1004,25 +1101,18 @@ function MyBookingPage({
             onChange={(e) => onPhoneChange(e.target.value)}
           />
         </Field>
-        {!sgApiEnabled() ? (
-          <p className={`mt-3 ${SG_BODY} text-on-surface-variant`}>
-            {t("socialGames.myBooking.demoHint", {
-              success: SG_MY_BOOKING_DEMO_PHONE_SUCCESS,
-              waiting: SG_MY_BOOKING_DEMO_PHONE_WAITING,
-              multi: SG_MY_BOOKING_DEMO_PHONE_MULTI,
-              multiCount: 7,
-            })}
-          </p>
-        ) : null}
         <button
           type="button"
-          disabled={busy || !stripPhone(phone)}
+          disabled={busy || !stripPhone(phone) || !sgApiEnabled()}
           className={`mt-4 w-full min-w-0 disabled:cursor-not-allowed disabled:opacity-45 ${SG_CTA}`}
           onClick={onSearch}
         >
           {t("socialGames.myBooking.search")}
         </button>
 
+        {loadError ? (
+          <p className={`mt-4 ${SG_BODY} text-on-surface-variant`}>{t("socialGames.myBooking.loadError")}</p>
+        ) : null}
         {notFound ? (
           <p className={`mt-4 ${SG_BODY} text-on-surface-variant`}>{t("socialGames.myBooking.notFound")}</p>
         ) : null}
@@ -1191,7 +1281,7 @@ function OrderLookupModal({
           />
         </Field>
         {!sgApiEnabled() ? (
-          <p className={`mt-3 ${SG_BODY} text-on-surface-variant`}>{t("socialGames.lookup.apiOff")}</p>
+          <p className={`mt-3 ${SG_BODY} text-on-surface-variant`}>{t("socialGames.unavailable.configure")}</p>
         ) : null}
         <button
           type="button"
