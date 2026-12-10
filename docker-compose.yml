@@ -1,0 +1,45 @@
+services:
+  postgres-sg:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: bold
+      POSTGRES_PASSWORD: bold
+      POSTGRES_DB: social_games
+    ports:
+      - "5434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bold -d social_games"]
+      interval: 3s
+      timeout: 5s
+      retries: 10
+
+  sg-api:
+    build:
+      context: ./sg-api
+    depends_on:
+      postgres-sg:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://bold:bold@postgres-sg:5432/social_games
+      JWT_SECRET: ${SG_JWT_SECRET:-bold-sg-dev-change-in-production}
+      PORT: "3001"
+      COMMIT_SHA: ${COMMIT_SHA:-local}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4321,http://127.0.0.1:4321,https://waitengchong.github.io}
+    ports:
+      - "3001:3001"
+    command: sh -c "npm run db:setup && npm run start"
+
+  # Prod DB simulation (separate from UAT). Not wired to GitHub Pages.
+  postgres-sg-prod:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: bold
+      POSTGRES_PASSWORD: bold
+      POSTGRES_DB: social_games_prod
+    ports:
+      - "5435:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bold -d social_games_prod"]
+      interval: 3s
+      timeout: 5s
+      retries: 10

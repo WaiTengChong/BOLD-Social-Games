@@ -1,0 +1,18 @@
+---
+import SocialGamesAdminApp from "@/components/react-islands/SocialGamesAdminApp";
+import SocialGamesAdminLayout from "@/layouts/SocialGamesAdminLayout.astro";
+import { SG_ADMIN_NAV, type SgViewId } from "@/lib/admin-nav";
+
+export function getStaticPaths() {
+  return SG_ADMIN_NAV.map((item) => ({
+    params: { view: item.id === "dashboard" ? undefined : item.id },
+  }));
+}
+
+const raw = Astro.params.view;
+const view: SgViewId = !raw || raw === "dashboard" ? "dashboard" : (raw as SgViewId);
+---
+
+<SocialGamesAdminLayout title="Social Games Admin">
+  <SocialGamesAdminApp client:load view={view} />
+</SocialGamesAdminLayout>
