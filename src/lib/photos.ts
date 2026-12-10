@@ -7,29 +7,6 @@ export const PHOTOS = {
   facilityCollage: withBase("/photos/facility-collage.webp"),
 } as const;
 
-/** Placeholder gallery for Social Games booking (in-repo BOLD facility photos only). */
-export const SOCIAL_GAMES_GALLERY: GalleryImage[] = [
-  {
-    src: PHOTOS.facilityInterior,
-    alt: "Indoor pickleball facility interior",
-  },
-  {
-    src: PHOTOS.facilityCollage,
-    alt: "Championship court at BOLD",
-    objectPosition: "100% 0%",
-  },
-  {
-    src: PHOTOS.facilityCollage,
-    alt: "Reception lounge seating",
-    objectPosition: "0% 0%",
-  },
-  {
-    src: PHOTOS.facilityCollage,
-    alt: "Social lounge and café area",
-    objectPosition: "0% 100%",
-  },
-];
-
 export const VIDEOS = {
   socialGamesLanding: withBase("/videos/social-games-landing.mp4"),
   socialGamesLandingPoster: withBase("/videos/social-games-landing-poster.jpg"),

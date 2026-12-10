@@ -104,6 +104,26 @@ export async function sgCreatePendingBooking(body: {
   }
 }
 
+export async function sgFetchJson<T>(path: string): Promise<{ ok: true; data: T } | { ok: false }> {
+  if (!sgApiEnabled()) return { ok: false };
+  try {
+    const res = await fetch(`${sgApiBaseUrl()}${path}`);
+    if (!res.ok) return { ok: false };
+    return { ok: true, data: (await res.json()) as T };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export type SgApiSessionRow = {
+  id: string;
+  date: string;
+  time: string;
+  capacity: number;
+  booked: number;
+  closed: boolean;
+};
+
 export async function sgLookupOrders(query: { id?: string; phone?: string }): Promise<SgGuestOrder[] | null> {
   if (!sgApiEnabled()) return null;
   const q = new URLSearchParams();

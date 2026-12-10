@@ -18,6 +18,8 @@ import {
   type SgAdminBookingTab,
 } from "@/components/react-islands/SocialGamesAdminBookingsSection";
 import { SocialGamesAdminNextSessions, type SgNextSession } from "@/components/react-islands/SocialGamesAdminNextSessions";
+import { SocialGamesAdminContentForm } from "@/components/react-islands/SocialGamesAdminContentForm";
+import { sgContentDraftForAdmin, type SgContentPayload } from "@/lib/sg-content-model";
 import { withBase } from "@/lib/utils";
 
 type Dashboard = {
@@ -58,7 +60,7 @@ export default function SocialGamesAdminApp({ view }: { view: SgViewId }) {
   const [searchQ, setSearchQ] = useState({ phone: "", name: "", date: "", id: "" });
   const [searchActive, setSearchActive] = useState(false);
   const [sessionForm, setSessionForm] = useState({ id: "", date: "", time: "19:00", capacity: 8 });
-  const [contentDraft, setContentDraft] = useState("");
+  const [contentDraft, setContentDraft] = useState<SgContentPayload | null>(null);
   const [guests, setGuests] = useState<{ displayName: string; dialCode: string; phone: string }[]>([]);
   const [guestQ, setGuestQ] = useState("");
   const [audit, setAudit] = useState<{ actorLabel: string; action: string; createdAt: string }[]>([]);
@@ -86,8 +88,8 @@ export default function SocialGamesAdminApp({ view }: { view: SgViewId }) {
     }
     if (v === "slots") setSessions(await sgAdminApiFetch("/social-games/admin/sessions"));
     if (v === "content") {
-      const draft = await sgAdminApiFetch<Record<string, unknown>>("/social-games/admin/content/draft");
-      setContentDraft(JSON.stringify(draft, null, 2));
+      const draft = await sgAdminApiFetch<unknown>("/social-games/admin/content/draft");
+      setContentDraft(sgContentDraftForAdmin(draft));
     }
     if (v === "audit") setAudit(await sgAdminApiFetch("/social-games/admin/audit"));
   }
@@ -323,38 +325,35 @@ export default function SocialGamesAdminApp({ view }: { view: SgViewId }) {
       {view === "content" ? (
         <SgPanel>
           <h2 className="sg-font-heading font-display text-headline-sm uppercase text-primary">Draft → publish</h2>
-          <p className={`mt-2 ${SG_BODY} text-on-surface-variant`}>Draft hidden on /social-games until publish</p>
-          <textarea
-            className={`mt-4 min-h-48 w-full border border-outline-variant/60 bg-surface p-4 font-mono text-xs outline-none focus:border-primary`}
-            value={contentDraft}
-            onChange={(e) => setContentDraft(e.target.value)}
-          />
-          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-            <button
-              type="button"
-              className={`w-full sm:w-auto ${SG_CTA_OUTLINE} ${SG_TOUCH}`}
-              onClick={async () => {
-                const payload = JSON.parse(contentDraft) as unknown;
-                await sgAdminApiFetch("/social-games/admin/content/draft", {
-                  method: "PUT",
-                  body: JSON.stringify(payload),
-                });
-                setMsg("Draft saved");
-              }}
-            >
-              Save draft
-            </button>
-            <button
-              type="button"
-              className={`w-full sm:w-auto ${SG_CTA} ${SG_TOUCH}`}
-              onClick={async () => {
-                await sgAdminApiFetch("/social-games/admin/content/publish", { method: "POST" });
-                setMsg("Published to UAT guest content API");
-              }}
-            >
-              Publish
-            </button>
-          </div>
+          <p className={`mt-2 ${SG_BODY} text-on-surface-variant`}>
+            Guests see the published copy on /social-games/ (EN / 中文 per locale). Draft is not public until you
+            publish.
+          </p>
+          {contentDraft ? (
+            <div className="mt-6">
+              <SocialGamesAdminContentForm
+                draft={contentDraft}
+                onDraftChange={setContentDraft}
+                onSave={async () => {
+                  await sgAdminApiFetch("/social-games/admin/content/draft", {
+                    method: "PUT",
+                    body: JSON.stringify(contentDraft),
+                  });
+                  setMsg("Draft saved");
+                }}
+                onPublish={async () => {
+                  await sgAdminApiFetch("/social-games/admin/content/draft", {
+                    method: "PUT",
+                    body: JSON.stringify(contentDraft),
+                  });
+                  await sgAdminApiFetch("/social-games/admin/content/publish", { method: "POST" });
+                  setMsg("Published — guest page will use this content");
+                }}
+              />
+            </div>
+          ) : (
+            <p className={`mt-4 ${SG_BODY}`}>Loading content…</p>
+          )}
         </SgPanel>
       ) : null}
 
