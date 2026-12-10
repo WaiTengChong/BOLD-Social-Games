@@ -16,7 +16,7 @@ import {
   sgGuestAmountMop,
   type SgGuestGalleryItem,
   type SgGuestPublishedContent,
-} from "@/lib/sg-guest-content";
+} from "@/lib/sg-content-model";
 import {
   sgMyBookingOrdersForDisplay,
   sgMyBookingRecordFromGuestOrder,
@@ -469,8 +469,8 @@ export default function SocialGamesFlow() {
   const [headcount, setHeadcount] = useState(1);
   const [dialCode, setDialCode] = useState(SOCIAL_GAMES_DEFAULT_DIAL_CODE);
   const [phone, setPhone] = useState("");
-  const [guestBootstrap, setGuestBootstrap] = useState<GuestBootstrapState>("loading");
-  const [publishedContent, setPublishedContent] = useState<SgGuestPublishedContent | null>(null);
+  const [apiFetchState, setApiFetchState] = useState<"loading" | "ok" | "error" | "unconfigured">("loading");
+  const [contentRaw, setContentRaw] = useState<unknown>(null);
   const [apiSessions, setApiSessions] = useState<SgApiSessionRow[] | null>(null);
   const [selectedBankId, setSelectedBankId] = useState<string | null>(null);
   const [myBookingLoadError, setMyBookingLoadError] = useState(false);
@@ -490,7 +490,7 @@ export default function SocialGamesFlow() {
 
   useEffect(() => {
     if (!sgApiEnabled()) {
-      setGuestBootstrap("unconfigured");
+      setApiFetchState("unconfigured");
       return;
     }
     let cancelled = false;
@@ -500,23 +500,30 @@ export default function SocialGamesFlow() {
         sgFetchJson<SgApiSessionRow[]>("/social-games/sessions"),
       ]);
       if (cancelled) return;
-      if (!contentRes.ok || !sessionsRes.ok) {
-        setGuestBootstrap("error");
+      if (!contentRes.ok || !sessionsRes.ok || !Array.isArray(sessionsRes.data)) {
+        setApiFetchState("error");
         return;
       }
-      const parsed = parseSgGuestPublishedContent(contentRes.data);
-      if (!parsed || !Array.isArray(sessionsRes.data)) {
-        setGuestBootstrap("error");
-        return;
-      }
-      setPublishedContent(parsed);
+      setContentRaw(contentRes.data);
       setApiSessions(sessionsRes.data);
-      setGuestBootstrap("ready");
+      setApiFetchState("ok");
     })();
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const publishedContent = useMemo(
+    () => (contentRaw ? parseSgGuestPublishedContent(contentRaw, locale) : null),
+    [contentRaw, locale],
+  );
+
+  const guestBootstrap = useMemo((): GuestBootstrapState => {
+    if (apiFetchState === "unconfigured") return "unconfigured";
+    if (apiFetchState === "loading") return "loading";
+    if (apiFetchState === "error" || !apiSessions || !publishedContent) return "error";
+    return "ready";
+  }, [apiFetchState, apiSessions, publishedContent]);
 
   const sessionRows = useMemo((): GuestSlotRow[] => {
     if (guestBootstrap !== "ready" || !apiSessions) return [];

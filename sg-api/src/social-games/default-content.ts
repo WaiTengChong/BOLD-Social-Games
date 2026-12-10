@@ -1,9 +1,12 @@
 /** Default published content — only applied on first DB seed when payloads are still `{}`. */
 export const SG_DEFAULT_CONTENT = {
-  venueName: "Lisboeta Pickleball playground",
-  locationText: "Nostalgic Macau, R89 & R100",
-  descriptionText:
+  venueNameEn: "Lisboeta Pickleball playground",
+  venueNameZh: "Lisboeta Pickleball playground",
+  locationTextEn: "Nostalgic Macau, R89 & R100",
+  locationTextZh: "懷舊澳門區，R89 & R100",
+  descriptionTextEn:
     "Book a social pickleball session with friends. Pay by bank transfer after you confirm your seats — we will match payment to your phone number.",
+  descriptionTextZh: "",
   rateMopPerPerson: 70,
   gallery: [
     { url: "/photos/facility-interior.webp", alt: "Indoor pickleball facility interior" },
@@ -58,49 +61,3 @@ export const SG_DEFAULT_CONTENT = {
     },
   ],
 } as const;
-
-export type SgContentPayload = {
-  venueName: string;
-  locationText: string;
-  descriptionText: string;
-  rateMopPerPerson: number;
-  gallery: { url: string; alt: string; objectPosition?: string }[];
-  banks: {
-    id: string;
-    labelEn: string;
-    labelZh: string;
-    iconSrc: string;
-    accountLinesEn: string[];
-    accountLinesZh: string[];
-  }[];
-};
-
-/** Fills missing keys for older DB rows — does not overwrite explicit admin values. */
-export function mergeGuestPublishedContent(raw: unknown): SgContentPayload {
-  const base = SG_DEFAULT_CONTENT;
-  const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const gallery =
-    Array.isArray(o.gallery) && o.gallery.length > 0
-      ? (o.gallery as SgContentPayload["gallery"])
-      : base.gallery.map((g) => ({ ...g }));
-  const banks =
-    Array.isArray(o.banks) && o.banks.length > 0
-      ? (o.banks as SgContentPayload["banks"])
-      : base.banks.map((b) => ({
-          ...b,
-          accountLinesEn: [...b.accountLinesEn],
-          accountLinesZh: [...b.accountLinesZh],
-        }));
-  const rate =
-    typeof o.rateMopPerPerson === "number" && o.rateMopPerPerson > 0
-      ? o.rateMopPerPerson
-      : base.rateMopPerPerson;
-  return {
-    venueName: typeof o.venueName === "string" ? o.venueName : base.venueName,
-    locationText: typeof o.locationText === "string" ? o.locationText : base.locationText,
-    descriptionText: typeof o.descriptionText === "string" ? o.descriptionText : base.descriptionText,
-    rateMopPerPerson: rate,
-    gallery,
-    banks,
-  };
-}

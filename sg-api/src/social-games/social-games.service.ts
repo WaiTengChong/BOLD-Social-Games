@@ -9,7 +9,6 @@ import * as bcrypt from "bcrypt";
 import { AuditService } from "../audit/audit.service";
 import { shanghaiTodayIso, shanghaiTomorrowIso } from "../common/shanghai-date";
 import { DbService } from "../db/db.service";
-import { mergeGuestPublishedContent } from "./default-content";
 
 const BOOKING_STATUSES = ["pending_payment", "paid", "cancelled", "no_show", "checked_in"] as const;
 export type SgBookingStatus = (typeof BOOKING_STATUSES)[number];
@@ -462,7 +461,7 @@ export class SocialGamesService {
 
   async getPublishedContent() {
     const { rows } = await this.db.query<{ published_payload: unknown }>(`SELECT published_payload FROM sg_content WHERE id = 1`);
-    return mergeGuestPublishedContent(rows[0]?.published_payload);
+    return rows[0]?.published_payload ?? {};
   }
 
   async getDraftContent() {

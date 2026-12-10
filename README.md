@@ -66,14 +66,16 @@ PUBLIC_SG_API_BASE=http://localhost:3001/api/v1
 | 場次與已訂人數 | `GET /social-games/sessions` | Sessions |
 | 場館名稱、地點、簡介、相簿、每人票價、銀行轉帳資料 | `GET /social-games/content`（已發佈） | Content → 儲存草稿 → Publish |
 
-內容儲存在 PostgreSQL 的 `sg_content`（`draft_payload` / `published_payload` JSON）。**首次**空資料庫時 `seed` 會寫入一份預設 JSON；之後重啟 `sg-api` **不會**覆寫管理員已儲存的內容。
+內容儲存在 PostgreSQL 的 `sg_content`（`draft_payload` / `published_payload` JSON）。**首次**空資料庫時 `seed` 會寫入一份預設 JSON；之後重啟 `sg-api` **不會**覆寫管理員已儲存的內容。`GET /social-games/content` 回傳資料庫內已發佈 JSON，**不會**在讀取時以程式預設值補欄位。
 
-JSON 範例欄位（可於 `/social-games-admin/` → Content 編輯）：
+於 `/social-games-admin/` → **Content** 以表單編輯（中英文分欄）並 **Save draft** / **Publish**。主要欄位：
 
-- `venueName`、`locationText`、`descriptionText`
+- `venueNameEn` / `venueNameZh`、`locationTextEn` / `locationTextZh`、`descriptionTextEn` / `descriptionTextZh`
 - `rateMopPerPerson`（整數，澳門元）
-- `gallery`：`[{ "url": "/photos/…", "alt": "…" }]`
+- `gallery`：`[{ "url", "alt", "objectPosition?" }]`
 - `banks`：`[{ "id", "labelEn", "labelZh", "iconSrc", "accountLinesEn", "accountLinesZh" }]`
+
+賓客頁依介面語言顯示對應 EN 或中文文案；若該語言欄位缺失或內容不完整，顯示「無法預訂」而非前端寫死文案。
 
 未設定 API 或連線失敗時，賓客頁會顯示「無法預訂」狀態，**不會**退回假場次或假訂單。
 
