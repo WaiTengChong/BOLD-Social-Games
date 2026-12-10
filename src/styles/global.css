@@ -199,6 +199,11 @@
     height: 2.75rem;
     border-radius: 50%;
   }
+
+  .sg-flow .sg-guest-with-lang .bold-page-header {
+  /* ponytail: fixed chip can overlap long uppercase titles on narrow viewports */
+    padding-inline-end: 3.25rem;
+  }
 }
 
 @layer components {

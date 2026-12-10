@@ -26,6 +26,7 @@ import {
   socialGamesRemainingSeats,
   type SocialGamesDemoSlot,
 } from "@/lib/social-games-demo-slots";
+import type { Locale } from "@/lib/i18n";
 import { useLocale } from "@/lib/use-locale";
 
 type View = "landing" | "form" | "myBooking" | "payment" | "success";
@@ -209,6 +210,52 @@ function LandingBackgroundVideo({ muted, src }: { muted: boolean; src: string })
         className={`sg-landing-video absolute inset-0 h-full w-full transition-opacity duration-200 ${revealVideo ? "opacity-100" : "opacity-0"}`}
         onContextMenu={(e) => e.preventDefault()}
       />
+    </div>
+  );
+}
+
+function SocialGamesLangToggle({
+  locale,
+  setLocale,
+  t,
+}: {
+  locale: Locale;
+  setLocale: (next: Locale) => void;
+  t: (key: MessageKey, vars?: Record<string, string | number>) => string;
+}) {
+  const next: Locale = locale === "en" ? "zh" : "en";
+  const chip = locale === "en" ? "中" : "EN";
+
+  return (
+    <button
+      type="button"
+      onClick={() => setLocale(next)}
+      className="sg-lang-toggle fixed right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-30 flex size-11 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary-container/95 text-primary shadow-sm backdrop-blur-sm transition-colors hover:bg-primary-container md:right-4 md:top-4"
+      aria-label={`${t("lang.label")}: ${locale === "en" ? t("lang.zh") : t("lang.en")}`}
+      lang={next}
+    >
+      <span className="sg-font-body text-[13px] font-semibold leading-none tracking-wide" aria-hidden>
+        {chip}
+      </span>
+    </button>
+  );
+}
+
+function GuestFlowWithLang({
+  locale,
+  setLocale,
+  t,
+  children,
+}: {
+  locale: Locale;
+  setLocale: (next: Locale) => void;
+  t: (key: MessageKey, vars?: Record<string, string | number>) => string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="sg-guest-with-lang relative">
+      <SocialGamesLangToggle locale={locale} setLocale={setLocale} t={t} />
+      {children}
     </div>
   );
 }
@@ -424,7 +471,7 @@ function SeatMap({
 }
 
 export default function SocialGamesFlow() {
-  const { t, locale } = useLocale();
+  const { t, locale, setLocale } = useLocale();
   const [view, setView] = useState<View>("landing");
   const [formStep, setFormStep] = useState<FormStep>(1);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
@@ -600,24 +647,26 @@ export default function SocialGamesFlow() {
 
   if (view === "myBooking") {
     return (
-      <MyBookingPage
-        t={t}
-        locale={locale}
-        inputClass={inputClass}
-        phone={myBookingPhone}
-        onPhoneChange={setMyBookingPhone}
-        busy={myBookingBusy}
-        notFound={myBookingNotFound}
-        orders={myBookingOrders}
-        onSearch={() => void runMyBookingSearch()}
-        onBack={() => {
-          setMyBookingPhone("");
-          setMyBookingOrders(null);
-          setMyBookingNotFound(false);
-          setView("form");
-          setBookingStarted(false);
-        }}
-      />
+      <GuestFlowWithLang locale={locale} setLocale={setLocale} t={t}>
+        <MyBookingPage
+          t={t}
+          locale={locale}
+          inputClass={inputClass}
+          phone={myBookingPhone}
+          onPhoneChange={setMyBookingPhone}
+          busy={myBookingBusy}
+          notFound={myBookingNotFound}
+          orders={myBookingOrders}
+          onSearch={() => void runMyBookingSearch()}
+          onBack={() => {
+            setMyBookingPhone("");
+            setMyBookingOrders(null);
+            setMyBookingNotFound(false);
+            setView("form");
+            setBookingStarted(false);
+          }}
+        />
+      </GuestFlowWithLang>
     );
   }
 
@@ -625,22 +674,24 @@ export default function SocialGamesFlow() {
     const sessionDate = selectedSlot ? formatSlotDate(selectedSlot, locale) : date;
     const sessionTime = selectedSlot ? formatSlotTime(selectedSlot.time24, locale) : time;
     return (
-      <div className={SG_FLOW_SHELL_NARROW}>
-        <SuccessPanel
-          headcount={safeHeadcount}
-          amountLabel={amountLabel}
-          date={sessionDate}
-          time={sessionTime}
-          orderId={orderId}
-          t={t}
-          onDone={() => {
-            resetBooking();
-            setView("landing");
-          }}
-          onLookup={() => setLookupOpen(true)}
-        />
-        {lookupModal}
-      </div>
+      <GuestFlowWithLang locale={locale} setLocale={setLocale} t={t}>
+        <div className={SG_FLOW_SHELL_NARROW}>
+          <SuccessPanel
+            headcount={safeHeadcount}
+            amountLabel={amountLabel}
+            date={sessionDate}
+            time={sessionTime}
+            orderId={orderId}
+            t={t}
+            onDone={() => {
+              resetBooking();
+              setView("landing");
+            }}
+            onLookup={() => setLookupOpen(true)}
+          />
+          {lookupModal}
+        </div>
+      </GuestFlowWithLang>
     );
   }
 
@@ -648,9 +699,10 @@ export default function SocialGamesFlow() {
     const bankLines =
       selectedBank && locale === "zh" ? selectedBank.accountLinesZh : selectedBank?.accountLinesEn ?? [];
     return (
-      <div className={SG_FLOW_SHELL_NARROW}>
-        <header className="bold-page-header">
-          <h1>{t("socialGames.payment.title")}</h1>
+      <GuestFlowWithLang locale={locale} setLocale={setLocale} t={t}>
+        <div className={SG_FLOW_SHELL_NARROW}>
+          <header className="bold-page-header">
+            <h1>{t("socialGames.payment.title")}</h1>
           <p>{t("socialGames.payment.subtitle")}</p>
           {!sgApiEnabled() ? (
             <p className="bold-demo-badge" role="status">
@@ -750,12 +802,14 @@ export default function SocialGamesFlow() {
             </div>
           </div>
         ) : null}
-      </div>
+        </div>
+      </GuestFlowWithLang>
     );
   }
 
   return (
-    <div className={SG_FORM_SHELL}>
+    <GuestFlowWithLang locale={locale} setLocale={setLocale} t={t}>
+      <div className={SG_FORM_SHELL}>
       <header className="bold-page-header">
         <h1>{t("socialGames.form.title")}</h1>
         <p>{t("socialGames.form.subtitle")}</p>
@@ -955,7 +1009,8 @@ export default function SocialGamesFlow() {
           </form>
         )}
       </div>
-    </div>
+      </div>
+    </GuestFlowWithLang>
   );
 }
 
