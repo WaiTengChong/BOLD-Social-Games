@@ -36,6 +36,7 @@ type SgBooking = {
   partySize: number;
   bookingStatus: string;
   sessionId: string;
+  paymentProofUploaded?: boolean;
 };
 
 const TITLES: Record<SgViewId, string> = {

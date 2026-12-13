@@ -1,6 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { MessageKey } from "@/lib/i18n";
-import { Check, ChevronLeft, ChevronRight, MapPin, Minus, Plus, Users, Volume2, VolumeX } from "lucide-react";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  MapPin,
+  Minus,
+  Plus,
+  Upload,
+  Users,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { SOCIAL_GAMES_DEFAULT_DIAL_CODE, SOCIAL_GAMES_PHONE_DIAL_CODES } from "@/lib/phone-codes";
 import { SOCIAL_GAMES_GALLERY, SOCIAL_GAMES_LANDING_VIDEO_OPTIONS, VIDEOS } from "@/lib/photos";
 import { sgApiBaseUrl, sgApiEnabled } from "@/lib/sg-api-client";
@@ -15,7 +26,13 @@ import {
   sgMyBookingRecordFromGuestOrder,
   type SgMyBookingRecord,
 } from "@/lib/social-games-my-booking-demo";
-import { sgCreatePendingBooking, sgLookupOrders, type SgGuestOrder } from "@/lib/sg-api-client";
+import {
+  sgCreatePendingBooking,
+  sgLookupOrders,
+  sgUploadPaymentProof,
+  type SgGuestOrder,
+} from "@/lib/sg-api-client";
+import { sgValidatePaymentProofFile } from "@/lib/sg-payment-proof";
 import { SG_BODY, SG_CTA, SG_CTA_OUTLINE, SG_LABEL } from "@/lib/social-games-ui-classes";
 import { withBase } from "@/lib/utils";
 import {
@@ -493,6 +510,8 @@ export default function SocialGamesFlow() {
   const [myBookingOrders, setMyBookingOrders] = useState<SgMyBookingRecord[] | null>(null);
   const [myBookingNotFound, setMyBookingNotFound] = useState(false);
   const [myBookingBusy, setMyBookingBusy] = useState(false);
+  const [creatingOrder, setCreatingOrder] = useState(false);
+  const [reminderProofUploaded, setReminderProofUploaded] = useState(false);
 
   useEffect(() => {
     if (!sgApiEnabled()) return;
@@ -593,13 +612,15 @@ export default function SocialGamesFlow() {
 
   const selectedBank = findSgBank(selectedBankId);
 
-  async function finalizePendingOrder() {
+  async function ensurePendingOrder(): Promise<boolean> {
     setPaymentError(null);
     if (!sgApiEnabled()) {
       setPaymentError(t("socialGames.payment.apiRequired"));
-      return;
+      return false;
     }
-    if (!selectedSlot || !phone.trim()) return;
+    if (orderId) return true;
+    if (!selectedSlot || !phone.trim()) return false;
+    setCreatingOrder(true);
     const result = await sgCreatePendingBooking({
       sessionId: selectedSlot.id,
       guestName: `Guest ${stripPhone(phone)}`,
@@ -607,11 +628,24 @@ export default function SocialGamesFlow() {
       phone: stripPhone(phone),
       partySize: safeHeadcount,
     });
+    setCreatingOrder(false);
     if (!result.ok) {
       setPaymentError(t("socialGames.payment.submitError", { error: result.error }));
-      return;
+      return false;
     }
     setOrderId(result.booking.id);
+    return true;
+  }
+
+  async function openTransferReminder() {
+    const ok = await ensurePendingOrder();
+    if (ok) {
+      setReminderProofUploaded(false);
+      setTransferReminderOpen(true);
+    }
+  }
+
+  function completePaymentReminder() {
     setTransferReminderOpen(false);
     setView("success");
   }
@@ -658,6 +692,7 @@ export default function SocialGamesFlow() {
           notFound={myBookingNotFound}
           orders={myBookingOrders}
           onSearch={() => void runMyBookingSearch()}
+          onProofUploaded={() => void runMyBookingSearch()}
           onBack={() => {
             setMyBookingPhone("");
             setMyBookingOrders(null);
@@ -682,6 +717,7 @@ export default function SocialGamesFlow() {
             date={sessionDate}
             time={sessionTime}
             orderId={orderId}
+            phone={stripPhone(phone)}
             t={t}
             onDone={() => {
               resetBooking();
@@ -761,8 +797,8 @@ export default function SocialGamesFlow() {
             </button>
             <button
               type="button"
-              disabled={!selectedBankId}
-              onClick={() => setTransferReminderOpen(true)}
+              disabled={!selectedBankId || creatingOrder}
+              onClick={() => void openTransferReminder()}
               className={`w-full min-w-0 disabled:cursor-not-allowed disabled:opacity-45 sm:flex-1 ${SG_CTA}`}
             >
               {t("socialGames.payment.submitOrder")}
@@ -794,7 +830,7 @@ export default function SocialGamesFlow() {
                 className={`mt-stack-md w-full min-w-0 ${SG_CTA}`}
                 onClick={() => {
                   setBankDetailsOpen(false);
-                  setTransferReminderOpen(true);
+                  void openTransferReminder();
                 }}
               >
                 {t("socialGames.payment.confirmBank")}
@@ -810,7 +846,17 @@ export default function SocialGamesFlow() {
                 {t("socialGames.payment.reminderTitle")}
               </h2>
               <p className={`mt-4 ${SG_BODY} text-on-surface-variant`}>{t("socialGames.payment.reminderBody")}</p>
-              <button type="button" className={`mt-stack-md w-full min-w-0 ${SG_CTA}`} onClick={() => void finalizePendingOrder()}>
+              <p className={`mt-2 ${SG_BODY} text-on-surface-variant`}>{t("socialGames.payment.reminderScreenshotHint")}</p>
+              {orderId && sgApiEnabled() ? (
+                <PaymentProofUpload
+                  t={t}
+                  orderId={orderId}
+                  phone={stripPhone(phone)}
+                  uploaded={reminderProofUploaded}
+                  onUploaded={() => setReminderProofUploaded(true)}
+                />
+              ) : null}
+              <button type="button" className={`mt-stack-md w-full min-w-0 ${SG_CTA}`} onClick={() => completePaymentReminder()}>
                 {t("socialGames.payment.reminderAck")}
               </button>
             </div>
@@ -1031,6 +1077,79 @@ export default function SocialGamesFlow() {
   );
 }
 
+function PaymentProofUpload({
+  t,
+  orderId,
+  phone,
+  uploaded,
+  onUploaded,
+}: {
+  t: (key: MessageKey, vars?: Record<string, string | number>) => string;
+  orderId: string;
+  phone: string;
+  uploaded: boolean;
+  onUploaded: () => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  if (uploaded || successMsg) {
+    return (
+      <p className={`mt-4 ${SG_BODY} text-primary`}>{successMsg ?? t("socialGames.proof.alreadyUploaded")}</p>
+    );
+  }
+
+  async function onPick(file: File) {
+    setErrorMsg(null);
+    const check = await sgValidatePaymentProofFile(file);
+    if (!check.ok) {
+      setErrorMsg(t(check.errorKey));
+      return;
+    }
+    setBusy(true);
+    const result = await sgUploadPaymentProof(orderId, phone, file);
+    setBusy(false);
+    if (!result.ok) {
+      setErrorMsg(t("socialGames.proof.errorUpload", { error: result.error }));
+      return;
+    }
+    setSuccessMsg(t("socialGames.proof.uploadSuccess"));
+    onUploaded();
+  }
+
+  return (
+    <div className="mt-4 min-w-0">
+      <p className={SG_LABEL}>{t("socialGames.proof.uploadLabel")}</p>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => inputRef.current?.click()}
+        className="mt-2 flex w-full min-w-0 flex-col items-center justify-center gap-2 border-2 border-dashed border-primary/50 bg-surface-container-low/80 px-4 py-8 transition-colors hover:border-primary disabled:opacity-50"
+      >
+        <Upload className="size-8 text-primary" aria-hidden />
+        <span className={`${SG_BODY} text-on-surface`}>
+          {busy ? t("socialGames.proof.uploading") : t("socialGames.proof.uploadCta")}
+        </span>
+      </button>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        className="sr-only"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) void onPick(file);
+        }}
+      />
+      <p className={`mt-2 ${SG_BODY} text-xs text-on-surface-variant`}>{t("socialGames.proof.uploadHint")}</p>
+      {errorMsg ? <p className={`mt-2 ${SG_BODY} text-[#8B1538]`}>{errorMsg}</p> : null}
+    </div>
+  );
+}
+
 function MyBookingPage({
   t,
   locale,
@@ -1041,6 +1160,7 @@ function MyBookingPage({
   notFound,
   orders,
   onSearch,
+  onProofUploaded,
   onBack,
 }: {
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
@@ -1052,8 +1172,10 @@ function MyBookingPage({
   notFound: boolean;
   orders: SgMyBookingRecord[] | null;
   onSearch: () => void;
+  onProofUploaded: () => void;
   onBack: () => void;
 }) {
+  const phoneDigits = stripPhone(phone);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const formatDate = (dateIso: string) =>
@@ -1112,10 +1234,12 @@ function MyBookingPage({
                   order={order}
                   locale={locale}
                   t={t}
+                  phoneDigits={phoneDigits}
                   dateLabel={formatDate(order.dateIso)}
                   timeLabel={formatTime(order.time24)}
                   expanded={expandedId === order.id}
                   onToggleExpand={() => setExpandedId((id) => (id === order.id ? null : order.id))}
+                  onProofUploaded={onProofUploaded}
                 />
               ))}
             </div>
@@ -1138,20 +1262,30 @@ function MyBookingOrderCard({
   order,
   locale,
   t,
+  phoneDigits,
   dateLabel,
   timeLabel,
   expanded,
   onToggleExpand,
+  onProofUploaded,
 }: {
   order: SgMyBookingRecord;
   locale: "en" | "zh";
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
+  phoneDigits: string;
   dateLabel: string;
   timeLabel: string;
   expanded: boolean;
   onToggleExpand: () => void;
+  onProofUploaded: () => void;
 }) {
   const waiting = order.kind === "waiting";
+  const statusKey =
+    order.paymentPhase === "awaiting_payment"
+      ? "socialGames.myBooking.awaitingPaymentStatus"
+      : order.paymentPhase === "processing"
+        ? "socialGames.myBooking.processingStatus"
+        : null;
   return (
     <article
       role="listitem"
@@ -1177,13 +1311,11 @@ function MyBookingOrderCard({
             </span>
           )}
           <div className={`min-w-0 flex-1 ${SG_BODY}`}>
-            {waiting ? (
-              <p className="text-xs font-normal leading-snug text-amber-950">
-                {t("socialGames.myBooking.waitingStatus")}
-              </p>
-            ) : (
+            {waiting && statusKey ? (
+              <p className="text-xs font-normal leading-snug text-amber-950">{t(statusKey)}</p>
+            ) : !waiting ? (
               <p className="text-xs font-normal uppercase tracking-wide text-primary">{locale === "zh" ? "已確認" : "Confirmed"}</p>
-            )}
+            ) : null}
             <p className="mt-2 font-normal text-on-surface">{timeLabel}</p>
             <p className="text-on-surface-variant">
               {t("socialGames.field.people")}: {order.partySize}
@@ -1203,6 +1335,15 @@ function MyBookingOrderCard({
               <dt className="text-on-surface-variant">{t("socialGames.myBooking.date")}</dt>
               <dd className="text-on-surface">{dateLabel}</dd>
             </div>
+            {order.paymentPhase === "awaiting_payment" && sgApiEnabled() && phoneDigits ? (
+              <PaymentProofUpload
+                t={t}
+                orderId={order.id}
+                phone={phoneDigits}
+                uploaded={Boolean(order.paymentProofUploaded)}
+                onUploaded={onProofUploaded}
+              />
+            ) : null}
           </dl>
         ) : null}
       </div>
@@ -1335,6 +1476,7 @@ function SuccessPanel({
   date,
   time,
   orderId,
+  phone,
   onDone,
   onLookup,
 }: {
@@ -1344,9 +1486,11 @@ function SuccessPanel({
   date: string;
   time: string;
   orderId: string | null;
+  phone: string;
   onDone: () => void;
   onLookup: () => void;
 }) {
+  const [proofUploaded, setProofUploaded] = useState(false);
   return (
     <div className="border border-outline-variant/40 bg-surface-container-lowest p-margin-mobile text-center md:p-8">
       <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-full bg-primary-container text-primary">
@@ -1361,6 +1505,17 @@ function SuccessPanel({
         <Row label={t("socialGames.field.time")} value={time} />
         <Row label={t("socialGames.payment.total")} value={amountLabel} emphasize />
       </dl>
+      {orderId && sgApiEnabled() && phone ? (
+        <div className="mx-auto mt-stack-md max-w-md text-left">
+          <PaymentProofUpload
+            t={t}
+            orderId={orderId}
+            phone={phone}
+            uploaded={proofUploaded}
+            onUploaded={() => setProofUploaded(true)}
+          />
+        </div>
+      ) : null}
       <div className="mt-stack-lg flex flex-col gap-3 sm:flex-row sm:justify-center">
         {orderId ? (
           <button
