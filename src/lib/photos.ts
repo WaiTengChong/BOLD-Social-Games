@@ -7,6 +7,9 @@ export const PHOTOS = {
   facilityCollage: withBase("/photos/facility-collage.webp"),
 } as const;
 
+/** Shown on order confirmation when no transfer screenshot is available. */
+export const SG_PAYMENT_PROOF_PLACEHOLDER = PHOTOS.facilityInterior;
+
 /** Placeholder gallery for Social Games booking (in-repo BOLD facility photos only). */
 export const SOCIAL_GAMES_GALLERY: GalleryImage[] = [
   {
