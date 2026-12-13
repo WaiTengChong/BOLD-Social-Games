@@ -538,6 +538,9 @@ const en = {
     "HEIC is not supported. Save as JPEG/PNG or take a screenshot (iPhone: share from Photos → Save as JPEG).",
   "socialGames.proof.errorUpload": "Upload failed: {error}",
   "socialGames.proof.alreadyUploaded": "Transfer screenshot already uploaded.",
+  "socialGames.proof.demoPreviewOnly":
+    "Local preview only — this GitHub Pages demo does not upload to a server. Set PUBLIC_SG_API_BASE locally to test a real save.",
+  "socialGames.proof.demoChangeImage": "Choose a different image",
   "socialGames.admin.proof.thumbAlt": "Transfer screenshot",
   "socialGames.admin.proof.enlarge": "View transfer screenshot",
   "socialGames.admin.proof.close": "Close",
@@ -1077,6 +1080,9 @@ const zh: Record<MessageKey, string> = {
   "socialGames.proof.errorHeic": "不支援 HEIC。請改存 JPEG/PNG 或截圖（iPhone：相片分享 → 儲存為 JPEG）。",
   "socialGames.proof.errorUpload": "上傳失敗：{error}",
   "socialGames.proof.alreadyUploaded": "轉帳截圖已上傳。",
+  "socialGames.proof.demoPreviewOnly":
+    "僅本機預覽 — GitHub Pages 示範不會上傳至伺服器。於本機設定 PUBLIC_SG_API_BASE 可測試實際儲存。",
+  "socialGames.proof.demoChangeImage": "選擇其他圖片",
   "socialGames.admin.proof.thumbAlt": "轉帳截圖",
   "socialGames.admin.proof.enlarge": "查看轉帳截圖",
   "socialGames.admin.proof.close": "關閉",

@@ -614,12 +614,12 @@ export default function SocialGamesFlow() {
 
   async function ensurePendingOrder(): Promise<boolean> {
     setPaymentError(null);
-    if (!sgApiEnabled()) {
-      setPaymentError(t("socialGames.payment.apiRequired"));
-      return false;
-    }
     if (orderId) return true;
     if (!selectedSlot || !phone.trim()) return false;
+    if (!sgApiEnabled()) {
+      setOrderId(`SG-DEMO-${Date.now()}`);
+      return true;
+    }
     setCreatingOrder(true);
     const result = await sgCreatePendingBooking({
       sessionId: selectedSlot.id,
@@ -847,7 +847,7 @@ export default function SocialGamesFlow() {
               </h2>
               <p className={`mt-4 ${SG_BODY} text-on-surface-variant`}>{t("socialGames.payment.reminderBody")}</p>
               <p className={`mt-2 ${SG_BODY} text-on-surface-variant`}>{t("socialGames.payment.reminderScreenshotHint")}</p>
-              {orderId && sgApiEnabled() ? (
+              {orderId ? (
                 <PaymentProofUpload
                   t={t}
                   orderId={orderId}
@@ -1091,11 +1091,19 @@ function PaymentProofUpload({
   onUploaded: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const apiLive = sgApiEnabled();
   const [busy, setBusy] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
-  if (uploaded || successMsg) {
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  if (apiLive && (uploaded || successMsg)) {
     return (
       <p className={`mt-4 ${SG_BODY} text-primary`}>{successMsg ?? t("socialGames.proof.alreadyUploaded")}</p>
     );
@@ -1106,6 +1114,11 @@ function PaymentProofUpload({
     const check = await sgValidatePaymentProofFile(file);
     if (!check.ok) {
       setErrorMsg(t(check.errorKey));
+      return;
+    }
+    if (!apiLive) {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      setPreviewUrl(URL.createObjectURL(file));
       return;
     }
     setBusy(true);
@@ -1122,17 +1135,31 @@ function PaymentProofUpload({
   return (
     <div className="mt-4 min-w-0">
       <p className={SG_LABEL}>{t("socialGames.proof.uploadLabel")}</p>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => inputRef.current?.click()}
-        className="mt-2 flex w-full min-w-0 flex-col items-center justify-center gap-2 border-2 border-dashed border-primary/50 bg-surface-container-low/80 px-4 py-8 transition-colors hover:border-primary disabled:opacity-50"
-      >
-        <Upload className="size-8 text-primary" aria-hidden />
-        <span className={`${SG_BODY} text-on-surface`}>
-          {busy ? t("socialGames.proof.uploading") : t("socialGames.proof.uploadCta")}
-        </span>
-      </button>
+      {previewUrl ? (
+        <div className="mt-2 border border-outline-variant/40 bg-surface p-3">
+          <img src={previewUrl} alt="" className="mx-auto max-h-48 w-full object-contain" />
+          <p className={`mt-3 ${SG_BODY} text-on-surface-variant`}>{t("socialGames.proof.demoPreviewOnly")}</p>
+          <button
+            type="button"
+            className={`mt-3 w-full min-w-0 ${SG_CTA_OUTLINE}`}
+            onClick={() => inputRef.current?.click()}
+          >
+            {t("socialGames.proof.demoChangeImage")}
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => inputRef.current?.click()}
+          className="mt-2 flex w-full min-w-0 flex-col items-center justify-center gap-2 border-2 border-dashed border-primary/50 bg-surface-container-low/80 px-4 py-8 transition-colors hover:border-primary disabled:opacity-50"
+        >
+          <Upload className="size-8 text-primary" aria-hidden />
+          <span className={`${SG_BODY} text-on-surface`}>
+            {busy ? t("socialGames.proof.uploading") : t("socialGames.proof.uploadCta")}
+          </span>
+        </button>
+      )}
       <input
         ref={inputRef}
         type="file"
@@ -1335,7 +1362,7 @@ function MyBookingOrderCard({
               <dt className="text-on-surface-variant">{t("socialGames.myBooking.date")}</dt>
               <dd className="text-on-surface">{dateLabel}</dd>
             </div>
-            {order.paymentPhase === "awaiting_payment" && sgApiEnabled() && phoneDigits ? (
+            {order.paymentPhase === "awaiting_payment" && phoneDigits ? (
               <PaymentProofUpload
                 t={t}
                 orderId={order.id}
@@ -1505,7 +1532,7 @@ function SuccessPanel({
         <Row label={t("socialGames.field.time")} value={time} />
         <Row label={t("socialGames.payment.total")} value={amountLabel} emphasize />
       </dl>
-      {orderId && sgApiEnabled() && phone ? (
+      {orderId && phone ? (
         <div className="mx-auto mt-stack-md max-w-md text-left">
           <PaymentProofUpload
             t={t}
