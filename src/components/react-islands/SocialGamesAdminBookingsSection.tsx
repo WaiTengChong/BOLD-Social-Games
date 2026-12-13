@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Search, X } from "lucide-react";
+import { SocialGamesAdminPaymentProofThumb } from "@/components/react-islands/SocialGamesAdminPaymentProofThumb";
 import {
   SG_BODY,
   SG_CTA,
@@ -21,6 +22,7 @@ export type SgAdminBookingRow = {
   phone: string;
   partySize: number;
   bookingStatus: string;
+  paymentProofUploaded?: boolean;
 };
 
 type SearchQ = { phone: string; name: string; date: string; id: string };
@@ -169,8 +171,19 @@ export function SocialGamesAdminApiBookingsTable({
             </p>
             <p className="mt-1 text-on-surface-variant">
               {b.partySize} seats ·{" "}
-              <span className="text-on-surface">{b.bookingStatus === "pending_payment" ? "待付款" : b.bookingStatus}</span>
+              <span className="text-on-surface">
+                {b.bookingStatus === "pending_payment"
+                  ? b.paymentProofUploaded
+                    ? "預約正在處理中"
+                    : "待付款"
+                  : b.bookingStatus}
+              </span>
             </p>
+            {showConfirm ? (
+              <div className="mt-3">
+                <SocialGamesAdminPaymentProofThumb bookingId={b.id} hasProof={Boolean(b.paymentProofUploaded)} />
+              </div>
+            ) : null}
             {showConfirm && b.bookingStatus === "pending_payment" ? (
               <button type="button" className={`mt-3 w-full ${SG_CTA} ${SG_TOUCH}`} onClick={() => onConfirmPayment(b.id)}>
                 確認收款
@@ -188,6 +201,7 @@ export function SocialGamesAdminApiBookingsTable({
               <th className={`py-3 pr-4 ${SG_LABEL}`}>Guest</th>
               <th className={`py-3 pr-4 ${SG_LABEL}`}>Seats</th>
               <th className={`py-3 pr-4 ${SG_LABEL}`}>Status</th>
+              <th className={`py-3 pr-4 ${SG_LABEL}`}>Proof</th>
               <th className={`py-3 ${SG_LABEL}`} />
             </tr>
           </thead>
@@ -204,8 +218,19 @@ export function SocialGamesAdminApiBookingsTable({
                 <td className="py-3 pr-4 text-on-surface">{b.partySize}</td>
                 <td className="py-3 pr-4">
                   <span className="inline-block border border-outline-variant/50 bg-surface px-2 py-1 text-label-sm uppercase tracking-wide text-on-surface-variant">
-                    {b.bookingStatus === "pending_payment" ? "待付款" : b.bookingStatus}
+                    {b.bookingStatus === "pending_payment"
+                      ? b.paymentProofUploaded
+                        ? "預約正在處理中"
+                        : "待付款"
+                      : b.bookingStatus}
                   </span>
+                </td>
+                <td className="py-3 pr-4 align-top">
+                  {showConfirm ? (
+                    <SocialGamesAdminPaymentProofThumb bookingId={b.id} hasProof={Boolean(b.paymentProofUploaded)} />
+                  ) : (
+                    "—"
+                  )}
                 </td>
                 <td className="py-3">
                   {showConfirm && b.bookingStatus === "pending_payment" ? (

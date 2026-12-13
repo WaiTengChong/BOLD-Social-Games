@@ -9,6 +9,7 @@ import * as bcrypt from "bcrypt";
 import { AuditService } from "../audit/audit.service";
 import { shanghaiTodayIso, shanghaiTomorrowIso } from "../common/shanghai-date";
 import { DbService } from "../db/db.service";
+import { validatePaymentProofBuffer } from "./payment-proof.util";
 
 const BOOKING_STATUSES = ["pending_payment", "paid", "cancelled", "no_show", "checked_in"] as const;
 export type SgBookingStatus = (typeof BOOKING_STATUSES)[number];
@@ -306,6 +307,45 @@ export class SocialGamesService {
     return out;
   }
 
+  async guestUploadPaymentProof(bookingId: string, phone: string, fileBuf: Buffer) {
+    const digits = phone.trim();
+    if (!/^\d{6,15}$/.test(digits)) throw new BadRequestException("Valid phone number is required");
+    const { rows } = await this.db.query(`SELECT * FROM sg_bookings WHERE id = $1`, [bookingId.trim()]);
+    if (rows.length === 0) throw new NotFoundException("Order not found");
+    const row = rows[0];
+    if (row.booking_status !== "pending_payment") {
+      throw new BadRequestException("This order is not awaiting payment proof");
+    }
+    if (String(row.phone) !== digits) {
+      throw new BadRequestException("Phone number does not match this order");
+    }
+    const { mime } = validatePaymentProofBuffer(fileBuf);
+    await this.db.query(
+      `UPDATE sg_bookings SET
+        payment_proof_uploaded_at = NOW(),
+        payment_proof_mime = $2,
+        payment_proof_data = $3
+       WHERE id = $1`,
+      [bookingId, mime, fileBuf],
+    );
+    return { ok: true as const, paymentProofUploaded: true };
+  }
+
+  async adminGetPaymentProof(bookingId: string) {
+    const { rows } = await this.db.query<{
+      payment_proof_mime: string | null;
+      payment_proof_data: Buffer | null;
+    }>(
+      `SELECT payment_proof_mime, payment_proof_data FROM sg_bookings WHERE id = $1`,
+      [bookingId],
+    );
+    if (rows.length === 0) throw new NotFoundException();
+    const mime = rows[0].payment_proof_mime;
+    const data = rows[0].payment_proof_data;
+    if (!mime || !data?.length) throw new NotFoundException("No payment proof on file");
+    return { mime, data };
+  }
+
   async guestLookup(filters: { id?: string; phone?: string }) {
     const id = filters.id?.trim();
     const phone = filters.phone?.trim();
@@ -550,24 +590,41 @@ export class SocialGamesService {
   }
 
   private guestOrderPublic(row: ReturnType<typeof this.bookingPublic>) {
+    const pending = row.bookingStatus === "pending_payment";
+  const labelZh = pending
+      ? row.paymentProofUploaded
+        ? "預約正在處理中"
+        : "待付款"
+      : row.bookingStatus === "paid"
+          ? "已付款"
+          : row.bookingStatus === "cancelled"
+            ? "已取消"
+            : row.bookingStatus === "checked_in"
+              ? "已出席"
+              : row.bookingStatus === "no_show"
+                ? "缺席"
+                : String(row.bookingStatus);
     return {
       id: row.id,
       date: row.date,
       time: row.time,
       partySize: row.partySize,
       bookingStatus: row.bookingStatus,
-      bookingStatusLabelZh:
-        row.bookingStatus === "pending_payment"
-          ? "待付款"
-          : row.bookingStatus === "paid"
-            ? "已付款"
-            : row.bookingStatus === "cancelled"
-              ? "已取消"
-              : row.bookingStatus === "checked_in"
-                ? "已出席"
-                : row.bookingStatus === "no_show"
-                  ? "缺席"
-                  : String(row.bookingStatus),
+      paymentProofUploaded: row.paymentProofUploaded,
+      bookingStatusLabelZh: labelZh,
+      bookingStatusLabelEn: pending
+        ? row.paymentProofUploaded
+          ? "Booking is being processed"
+          : "Awaiting payment"
+        : row.bookingStatus === "paid"
+          ? "Paid"
+          : row.bookingStatus === "cancelled"
+            ? "Cancelled"
+            : row.bookingStatus === "checked_in"
+              ? "Checked in"
+              : row.bookingStatus === "no_show"
+                ? "No show"
+                : String(row.bookingStatus),
     };
   }
 
@@ -582,9 +639,11 @@ export class SocialGamesService {
     partySize: unknown;
     bookingStatus: unknown;
     paymentStatus: unknown;
+    paymentProofUploaded: boolean;
     capacity: unknown;
     createdAt: string;
   } {
+    const uploadedAt = row.payment_proof_uploaded_at;
     return {
       id: String(row.id),
       sessionId: row.session_id,
@@ -596,6 +655,7 @@ export class SocialGamesService {
       partySize: row.party_size,
       bookingStatus: row.booking_status,
       paymentStatus: row.payment_status,
+      paymentProofUploaded: uploadedAt != null,
       capacity: row.capacity,
       createdAt: (row.created_at as Date).toISOString(),
     };

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -8,9 +9,13 @@ import {
   Put,
   Query,
   Req,
+  Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from "@nestjs/common";
-import type { Request } from "express";
+import { FileInterceptor } from "@nestjs/platform-express";
+import type { Request, Response } from "express";
 import { Audience, AudienceGuard, JwtAuthGuard, Public, Roles } from "../auth/auth.guards";
 import { RolesGuard } from "../auth/roles.guard";
 import type { JwtPayload } from "../auth/jwt.strategy";
@@ -53,6 +58,22 @@ export class SocialGamesPublicController {
   @Get("orders/lookup")
   lookupOrder(@Query("id") id?: string, @Query("phone") phone?: string) {
     return this.sg.guestLookup({ id, phone });
+  }
+
+  @Public()
+  @Post("bookings/:id/payment-proof")
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: { fileSize: 5 * 1024 * 1024 },
+    }),
+  )
+  uploadPaymentProof(
+    @Param("id") id: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body("phone") phone?: string,
+  ) {
+    if (!file?.buffer?.length) throw new BadRequestException("Image file is required");
+    return this.sg.guestUploadPaymentProof(id, phone ?? "", file.buffer);
   }
 }
 
@@ -108,6 +129,14 @@ export class SocialGamesAdminController {
   @Post("bookings/:id/confirm-payment")
   confirmPayment(@Req() req: Request & { user: JwtPayload }, @Param("id") id: string) {
     return this.sg.confirmPayment(this.actor(req), id);
+  }
+
+  @Get("bookings/:id/payment-proof")
+  async paymentProof(@Param("id") id: string, @Res() res: Response) {
+    const { mime, data } = await this.sg.adminGetPaymentProof(id);
+    res.setHeader("Content-Type", mime);
+    res.setHeader("Cache-Control", "private, max-age=60");
+    res.send(data);
   }
 
   @Patch("bookings/:id")

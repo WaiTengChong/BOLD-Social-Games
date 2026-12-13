@@ -6,15 +6,19 @@ export const SG_MY_BOOKING_DEMO_PHONE_MULTI = "95555555";
 
 export type SgMyBookingKind = "success" | "waiting";
 
+export type SgMyBookingPaymentPhase = "awaiting_payment" | "processing" | "confirmed";
+
 export type SgMyBookingRecord = {
   id: string;
   kind: SgMyBookingKind;
+  paymentPhase: SgMyBookingPaymentPhase;
   dateIso: string;
   time24: string;
   partySize: number;
   remainingSeats: number;
   /** ISO timestamp — newer = larger, sorted desc then displayed left-to-right */
   createdAtIso: string;
+  paymentProofUploaded?: boolean;
 };
 
 export type SgMyBookingSearchResult = { kind: "not_found" } | { kind: "found"; orders: SgMyBookingRecord[] };
@@ -23,6 +27,7 @@ const MULTI_ORDERS: SgMyBookingRecord[] = [
   {
     id: "SG-DEMO-7",
     kind: "success",
+    paymentPhase: "confirmed",
     dateIso: "2026-12-12",
     time24: "18:00",
     partySize: 2,
@@ -32,6 +37,8 @@ const MULTI_ORDERS: SgMyBookingRecord[] = [
   {
     id: "SG-DEMO-6",
     kind: "waiting",
+    paymentPhase: "processing",
+    paymentProofUploaded: true,
     dateIso: "2026-12-11",
     time24: "14:00",
     partySize: 3,
@@ -41,6 +48,7 @@ const MULTI_ORDERS: SgMyBookingRecord[] = [
   {
     id: "SG-DEMO-5",
     kind: "success",
+    paymentPhase: "confirmed",
     dateIso: "2026-12-10",
     time24: "11:00",
     partySize: 4,
@@ -50,6 +58,7 @@ const MULTI_ORDERS: SgMyBookingRecord[] = [
   {
     id: "SG-DEMO-4",
     kind: "success",
+    paymentPhase: "confirmed",
     dateIso: "2026-12-09",
     time24: "10:00",
     partySize: 2,
@@ -59,6 +68,7 @@ const MULTI_ORDERS: SgMyBookingRecord[] = [
   {
     id: "SG-DEMO-3",
     kind: "waiting",
+    paymentPhase: "awaiting_payment",
     dateIso: "2026-12-08",
     time24: "16:00",
     partySize: 5,
@@ -68,6 +78,7 @@ const MULTI_ORDERS: SgMyBookingRecord[] = [
   {
     id: "SG-DEMO-2",
     kind: "success",
+    paymentPhase: "confirmed",
     dateIso: "2026-12-07",
     time24: "09:00",
     partySize: 3,
@@ -77,6 +88,7 @@ const MULTI_ORDERS: SgMyBookingRecord[] = [
   {
     id: "SG-DEMO-1",
     kind: "success",
+    paymentPhase: "confirmed",
     dateIso: "2026-12-06",
     time24: "10:00",
     partySize: 4,
@@ -90,6 +102,7 @@ const DEMO_BY_PHONE: Record<string, SgMyBookingRecord[]> = {
     {
       id: "SG-DEMO-OK",
       kind: "success",
+      paymentPhase: "confirmed",
       dateIso: "2026-12-06",
       time24: "10:00",
       partySize: 4,
@@ -101,6 +114,7 @@ const DEMO_BY_PHONE: Record<string, SgMyBookingRecord[]> = {
     {
       id: "SG-DEMO-WAIT",
       kind: "waiting",
+      paymentPhase: "awaiting_payment",
       dateIso: "2026-12-06",
       time24: "14:00",
       partySize: 3,
@@ -130,25 +144,34 @@ export function sgMyBookingDemoLookup(phone: string): SgMyBookingSearchResult {
   return { kind: "found", orders: rows };
 }
 
+export function sgMyBookingPaymentPhase(bookingStatus: string, paymentProofUploaded?: boolean): SgMyBookingPaymentPhase {
+  if (bookingStatus !== "pending_payment") return "confirmed";
+  return paymentProofUploaded ? "processing" : "awaiting_payment";
+}
+
 export function sgMyBookingRecordFromGuestOrder(order: {
   id: string;
   date: string;
   time: string;
   partySize: number;
   bookingStatus: string;
+  paymentProofUploaded?: boolean;
   remainingSeats?: number;
   createdAt?: string;
 }): SgMyBookingRecord {
-  const kind: SgMyBookingKind = order.bookingStatus === "pending_payment" ? "waiting" : "success";
+  const paymentPhase = sgMyBookingPaymentPhase(order.bookingStatus, order.paymentProofUploaded);
+  const kind: SgMyBookingKind = paymentPhase === "confirmed" ? "success" : "waiting";
   const time24 = String(order.time).slice(0, 5);
   return {
     id: order.id,
     kind,
+    paymentPhase,
     dateIso: order.date,
     time24,
     partySize: order.partySize,
     remainingSeats: order.remainingSeats ?? 0,
     createdAtIso: order.createdAt ?? `${order.date}T${time24}:00.000Z`,
+    paymentProofUploaded: order.paymentProofUploaded,
   };
 }
 

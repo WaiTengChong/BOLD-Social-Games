@@ -73,8 +73,23 @@ export type SgGuestOrder = {
   partySize: number;
   bookingStatus: string;
   bookingStatusLabelZh: string;
+  bookingStatusLabelEn?: string;
+  paymentProofUploaded?: boolean;
   remainingSeats?: number;
   createdAt?: string;
+};
+
+export type SgAdminBooking = {
+  id: string;
+  date: string;
+  time: string;
+  guestName: string;
+  dialCode: string;
+  phone: string;
+  partySize: number;
+  bookingStatus: string;
+  sessionId?: string;
+  paymentProofUploaded?: boolean;
 };
 
 export async function sgCreatePendingBooking(body: {
@@ -113,4 +128,42 @@ export async function sgLookupOrders(query: { id?: string; phone?: string }): Pr
   const res = await fetch(`${sgApiBaseUrl()}/social-games/orders/lookup?${q}`);
   if (!res.ok) return null;
   return res.json() as Promise<SgGuestOrder[]>;
+}
+
+export async function sgUploadPaymentProof(
+  orderId: string,
+  phone: string,
+  file: File,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!sgApiEnabled()) return { ok: false, error: "API not configured" };
+  const fd = new FormData();
+  fd.append("phone", phone.replace(/\s/g, ""));
+  fd.append("file", file, file.name || "proof.jpg");
+  try {
+    const res = await fetch(`${sgApiBaseUrl()}/social-games/bookings/${encodeURIComponent(orderId)}/payment-proof`, {
+      method: "POST",
+      body: fd,
+    });
+    if (!res.ok) {
+      const payload = (await res.json().catch(() => null)) as { message?: string | string[] } | null;
+      const msg = payload?.message;
+      const text = Array.isArray(msg) ? msg[0] : typeof msg === "string" ? msg : res.statusText;
+      return { ok: false, error: text || "Upload failed" };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Network error" };
+  }
+}
+
+export async function sgAdminFetchPaymentProofObjectUrl(bookingId: string): Promise<string | null> {
+  const token = getSgAdminToken();
+  if (!token || !sgApiEnabled()) return null;
+  const res = await fetch(
+    `${sgApiBaseUrl()}/social-games/admin/bookings/${encodeURIComponent(bookingId)}/payment-proof`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  if (!res.ok) return null;
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
 }
