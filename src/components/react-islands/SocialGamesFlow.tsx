@@ -13,7 +13,12 @@ import {
   VolumeX,
 } from "lucide-react";
 import { SOCIAL_GAMES_DEFAULT_DIAL_CODE, SOCIAL_GAMES_PHONE_DIAL_CODES } from "@/lib/phone-codes";
-import { SOCIAL_GAMES_GALLERY, SOCIAL_GAMES_LANDING_VIDEO_OPTIONS, VIDEOS } from "@/lib/photos";
+import {
+  SG_PAYMENT_PROOF_PLACEHOLDER,
+  SOCIAL_GAMES_GALLERY,
+  SOCIAL_GAMES_LANDING_VIDEO_OPTIONS,
+  VIDEOS,
+} from "@/lib/photos";
 import { sgApiBaseUrl, sgApiEnabled } from "@/lib/sg-api-client";
 import { socialGamesAmountMop, SOCIAL_GAMES_RATE_MOP } from "@/lib/social-games-pricing";
 import { findSgBank, SG_BANK_OPTIONS, type SgBankId } from "@/lib/social-games-bank-transfer";
@@ -498,8 +503,10 @@ export default function SocialGamesFlow() {
   const [apiSessions, setApiSessions] = useState<ApiSessionRow[] | null>(null);
   const [selectedBankId, setSelectedBankId] = useState<SgBankId | null>(null);
   const [bankDetailsOpen, setBankDetailsOpen] = useState(false);
-  const [transferReminderOpen, setTransferReminderOpen] = useState(false);
   const [orderId, setOrderId] = useState<string | null>(null);
+  const [transferCompletedChecked, setTransferCompletedChecked] = useState(false);
+  const [proofImageReady, setProofImageReady] = useState(false);
+  const [guestProofPreviewUrl, setGuestProofPreviewUrl] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [lookupOpen, setLookupOpen] = useState(false);
   const [lookupPhone, setLookupPhone] = useState("");
@@ -511,7 +518,6 @@ export default function SocialGamesFlow() {
   const [myBookingNotFound, setMyBookingNotFound] = useState(false);
   const [myBookingBusy, setMyBookingBusy] = useState(false);
   const [creatingOrder, setCreatingOrder] = useState(false);
-  const [reminderProofUploaded, setReminderProofUploaded] = useState(false);
 
   useEffect(() => {
     if (!sgApiEnabled()) return;
@@ -583,7 +589,10 @@ export default function SocialGamesFlow() {
     setBookingStarted(false);
     setSelectedBankId(null);
     setBankDetailsOpen(false);
-    setTransferReminderOpen(false);
+    setTransferCompletedChecked(false);
+    setProofImageReady(false);
+    if (guestProofPreviewUrl?.startsWith("blob:")) URL.revokeObjectURL(guestProofPreviewUrl);
+    setGuestProofPreviewUrl(null);
     setOrderId(null);
     setPaymentError(null);
     setMyBookingPhone("");
@@ -637,18 +646,28 @@ export default function SocialGamesFlow() {
     return true;
   }
 
-  async function openTransferReminder() {
+  async function openBankTransferDialog() {
     const ok = await ensurePendingOrder();
     if (ok) {
-      setReminderProofUploaded(false);
-      setTransferReminderOpen(true);
+      setTransferCompletedChecked(false);
+      setBankDetailsOpen(true);
     }
   }
 
-  function completePaymentReminder() {
-    setTransferReminderOpen(false);
+  function onGuestProofImageReady(url: string) {
+    setGuestProofPreviewUrl((prev) => {
+      if (prev?.startsWith("blob:") && prev !== url) URL.revokeObjectURL(prev);
+      return url;
+    });
+    setProofImageReady(true);
+  }
+
+  function completeBankTransfer() {
+    setBankDetailsOpen(false);
     setView("success");
   }
+
+  const canCompleteBankTransfer = proofImageReady && transferCompletedChecked;
 
   const lookupModal = lookupOpen ? (
     <OrderLookupModal
@@ -717,7 +736,7 @@ export default function SocialGamesFlow() {
             date={sessionDate}
             time={sessionTime}
             orderId={orderId}
-            phone={stripPhone(phone)}
+            proofImageUrl={guestProofPreviewUrl ?? SG_PAYMENT_PROOF_PLACEHOLDER}
             t={t}
             onDone={() => {
               resetBooking();
@@ -767,7 +786,8 @@ export default function SocialGamesFlow() {
                   type="button"
                   onClick={() => {
                     setSelectedBankId(bank.id);
-                    setBankDetailsOpen(true);
+                    setTransferCompletedChecked(false);
+                    void openBankTransferDialog();
                   }}
                   className={`flex flex-col items-center gap-2 border p-4 transition-colors ${
                     selected ? "border-primary bg-primary-container/30 ring-2 ring-primary/40" : "border-outline-variant/50 bg-surface hover:border-outline-variant"
@@ -782,26 +802,25 @@ export default function SocialGamesFlow() {
 
           {paymentError ? <p className={`${SG_BODY} text-[#8B1538]`}>{paymentError}</p> : null}
 
-          <div className="mt-stack-md flex flex-col gap-3 sm:flex-row">
+          <div className="mt-stack-md flex flex-col gap-3">
+            <button
+              type="button"
+              disabled={!selectedBankId || creatingOrder}
+              onClick={() => void openBankTransferDialog()}
+              className={`w-full min-w-0 disabled:cursor-not-allowed disabled:opacity-45 ${SG_CTA}`}
+            >
+              {t("socialGames.payment.submitOrder")}
+            </button>
             <button
               type="button"
               onClick={() => {
                 setPaymentError(null);
                 setBankDetailsOpen(false);
-                setTransferReminderOpen(false);
                 setView("form");
               }}
-              className={`w-full min-w-0 sm:flex-1 ${SG_CTA_OUTLINE}`}
+              className={`w-full min-w-0 ${SG_CTA_OUTLINE}`}
             >
               {t("socialGames.form.back")}
-            </button>
-            <button
-              type="button"
-              disabled={!selectedBankId || creatingOrder}
-              onClick={() => void openTransferReminder()}
-              className={`w-full min-w-0 disabled:cursor-not-allowed disabled:opacity-45 sm:flex-1 ${SG_CTA}`}
-            >
-              {t("socialGames.payment.submitOrder")}
             </button>
           </div>
         </div>
@@ -825,38 +844,32 @@ export default function SocialGamesFlow() {
                   <li key={line}>{line}</li>
                 ))}
               </ul>
-              <button
-                type="button"
-                className={`mt-stack-md w-full min-w-0 ${SG_CTA}`}
-                onClick={() => {
-                  setBankDetailsOpen(false);
-                  void openTransferReminder();
-                }}
-              >
-                {t("socialGames.payment.confirmBank")}
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        {transferReminderOpen ? (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4" role="presentation">
-            <div role="dialog" aria-modal="true" className="w-full max-w-md border border-outline-variant/40 bg-surface p-margin-mobile md:p-8">
-              <h2 className="sg-font-heading font-display text-headline-md uppercase text-primary">
-                {t("socialGames.payment.reminderTitle")}
-              </h2>
-              <p className={`mt-4 ${SG_BODY} text-on-surface-variant`}>{t("socialGames.payment.reminderBody")}</p>
-              <p className={`mt-2 ${SG_BODY} text-on-surface-variant`}>{t("socialGames.payment.reminderScreenshotHint")}</p>
               {orderId ? (
                 <PaymentProofUpload
                   t={t}
                   orderId={orderId}
                   phone={stripPhone(phone)}
-                  uploaded={reminderProofUploaded}
-                  onUploaded={() => setReminderProofUploaded(true)}
+                  uploaded={proofImageReady && sgApiEnabled()}
+                  onUploaded={() => setProofImageReady(true)}
+                  onProofImageReady={onGuestProofImageReady}
+                  demoTreatPreviewAsReady
                 />
               ) : null}
-              <button type="button" className={`mt-stack-md w-full min-w-0 ${SG_CTA}`} onClick={() => completePaymentReminder()}>
+              <label className={`mt-4 flex cursor-pointer items-start gap-3 ${SG_BODY} text-on-surface`}>
+                <input
+                  type="checkbox"
+                  className="mt-1 size-4 shrink-0 accent-primary"
+                  checked={transferCompletedChecked}
+                  onChange={(e) => setTransferCompletedChecked(e.target.checked)}
+                />
+                <span>{t("socialGames.payment.transferCompletedCheckbox")}</span>
+              </label>
+              <button
+                type="button"
+                disabled={!canCompleteBankTransfer}
+                className={`mt-stack-md w-full min-w-0 disabled:cursor-not-allowed disabled:opacity-45 ${SG_CTA}`}
+                onClick={() => completeBankTransfer()}
+              >
                 {t("socialGames.payment.reminderAck")}
               </button>
             </div>
@@ -942,21 +955,21 @@ export default function SocialGamesFlow() {
                 );
               })}
             </div>
-            <div className="mt-stack-md flex flex-col gap-3 sm:flex-row">
-              <button
-                type="button"
-                onClick={() => setBookingStarted(false)}
-                className="w-full min-w-0 border border-outline-variant/60 bg-surface px-6 py-4 font-display text-headline-sm uppercase tracking-widest text-on-surface sm:flex-1"
-              >
-                {t("socialGames.form.back")}
-              </button>
+            <div className="mt-stack-md flex flex-col gap-3">
               <button
                 type="button"
                 disabled={!selectedSlotId}
                 onClick={() => setFormStep(2)}
-                className={`w-full min-w-0 disabled:cursor-not-allowed disabled:opacity-45 sm:flex-1 ${SG_CTA}`}
+                className={`w-full min-w-0 disabled:cursor-not-allowed disabled:opacity-45 ${SG_CTA}`}
               >
                 {t("socialGames.form.next")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setBookingStarted(false)}
+                className="w-full min-w-0 border border-outline-variant/60 bg-surface px-6 py-4 font-display text-headline-sm uppercase tracking-widest text-on-surface"
+              >
+                {t("socialGames.form.back")}
               </button>
             </div>
           </div>
@@ -1053,20 +1066,20 @@ export default function SocialGamesFlow() {
             </p>
             <p className={`${SG_BODY} text-on-surface-variant`}>{t("socialGames.form.phoneTransferHint")}</p>
 
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <button
-                type="button"
-                onClick={() => setFormStep(1)}
-                className={`w-full min-w-0 border border-outline-variant/60 bg-surface px-6 py-4 font-display text-headline-sm uppercase tracking-widest text-on-surface sm:flex-1`}
-              >
-                {t("socialGames.form.back")}
-              </button>
+            <div className="flex flex-col gap-3">
               <button
                 type="submit"
                 disabled={!canConfirmStep2}
-                className={`w-full min-w-0 disabled:cursor-not-allowed disabled:opacity-45 sm:flex-1 ${SG_CTA}`}
+                className={`w-full min-w-0 disabled:cursor-not-allowed disabled:opacity-45 ${SG_CTA}`}
               >
                 {t("socialGames.form.confirm")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setFormStep(1)}
+                className="w-full min-w-0 border border-outline-variant/60 bg-surface px-6 py-4 font-display text-headline-sm uppercase tracking-widest text-on-surface"
+              >
+                {t("socialGames.form.back")}
               </button>
             </div>
           </form>
@@ -1083,12 +1096,17 @@ function PaymentProofUpload({
   phone,
   uploaded,
   onUploaded,
+  onProofImageReady,
+  demoTreatPreviewAsReady = false,
 }: {
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
   orderId: string;
   phone: string;
   uploaded: boolean;
   onUploaded: () => void;
+  onProofImageReady?: (previewUrl: string) => void;
+  /** When true, choosing an image in demo mode counts as ready (no API upload). */
+  demoTreatPreviewAsReady?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const apiLive = sgApiEnabled();
@@ -1116,18 +1134,25 @@ function PaymentProofUpload({
       setErrorMsg(t(check.errorKey));
       return;
     }
+    const localUrl = URL.createObjectURL(file);
     if (!apiLive) {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(URL.createObjectURL(file));
+      setPreviewUrl(localUrl);
+      onProofImageReady?.(localUrl);
+      if (demoTreatPreviewAsReady) onUploaded();
       return;
     }
     setBusy(true);
     const result = await sgUploadPaymentProof(orderId, phone, file);
     setBusy(false);
     if (!result.ok) {
+      URL.revokeObjectURL(localUrl);
       setErrorMsg(t("socialGames.proof.errorUpload", { error: result.error }));
       return;
     }
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(localUrl);
+    onProofImageReady?.(localUrl);
     setSuccessMsg(t("socialGames.proof.uploadSuccess"));
     onUploaded();
   }
@@ -1503,7 +1528,7 @@ function SuccessPanel({
   date,
   time,
   orderId,
-  phone,
+  proofImageUrl,
   onDone,
   onLookup,
 }: {
@@ -1513,11 +1538,10 @@ function SuccessPanel({
   date: string;
   time: string;
   orderId: string | null;
-  phone: string;
+  proofImageUrl: string;
   onDone: () => void;
   onLookup: () => void;
 }) {
-  const [proofUploaded, setProofUploaded] = useState(false);
   return (
     <div className="border border-outline-variant/40 bg-surface-container-lowest p-margin-mobile text-center md:p-8">
       <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-full bg-primary-container text-primary">
@@ -1532,17 +1556,16 @@ function SuccessPanel({
         <Row label={t("socialGames.field.time")} value={time} />
         <Row label={t("socialGames.payment.total")} value={amountLabel} emphasize />
       </dl>
-      {orderId && phone ? (
-        <div className="mx-auto mt-stack-md max-w-md text-left">
-          <PaymentProofUpload
-            t={t}
-            orderId={orderId}
-            phone={phone}
-            uploaded={proofUploaded}
-            onUploaded={() => setProofUploaded(true)}
+      <div className="mx-auto mt-stack-md max-w-md text-left">
+        <div className="border border-outline-variant/40 bg-surface p-3">
+          <img
+            src={proofImageUrl}
+            alt=""
+            className="mx-auto max-h-56 w-full object-contain"
           />
         </div>
-      ) : null}
+        <p className={`mt-3 text-center ${SG_BODY} text-on-surface-variant`}>{t("socialGames.success.proofCaption")}</p>
+      </div>
       <div className="mt-stack-lg flex flex-col gap-3 sm:flex-row sm:justify-center">
         {orderId ? (
           <button
