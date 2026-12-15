@@ -111,6 +111,7 @@ export class SocialGamesService {
 
   async searchBookings(filters: {
     phone?: string;
+    dialCode?: string;
     name?: string;
     date?: string;
     id?: string;
@@ -122,9 +123,16 @@ export class SocialGamesService {
       clauses.push(`b.id = $${i++}`);
       params.push(filters.id.trim());
     }
-    if (filters.phone) {
+    const dialCode = filters.dialCode?.trim();
+    const phone = filters.phone?.trim();
+    if (dialCode && phone) {
+      clauses.push(`b.dial_code = $${i++}`);
+      params.push(dialCode);
+      clauses.push(`b.phone ILIKE $${i++}`);
+      params.push(`%${phone}%`);
+    } else if (phone) {
       clauses.push(`(b.phone ILIKE $${i} OR CONCAT(b.dial_code, b.phone) ILIKE $${i})`);
-      params.push(`%${filters.phone.trim()}%`);
+      params.push(`%${phone}%`);
       i++;
     }
     if (filters.name) {
@@ -306,11 +314,12 @@ export class SocialGamesService {
     return out;
   }
 
-  async guestLookup(filters: { id?: string; phone?: string }) {
+  async guestLookup(filters: { id?: string; phone?: string; dialCode?: string }) {
     const id = filters.id?.trim();
     const phone = filters.phone?.trim();
+    const dialCode = filters.dialCode?.trim();
     if (!id && !phone) throw new BadRequestException("Provide order id or phone");
-    const list = await this.searchBookings({ id, phone });
+    const list = await this.searchBookings({ id, phone, dialCode });
     const sorted = [...list].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     const out = [];
     for (const b of sorted) {
