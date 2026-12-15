@@ -1,6 +1,9 @@
 import { BadRequestException } from "@nestjs/common";
+import sharp from "sharp";
 
 const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_EDGE_PX = 1280;
+const JPEG_QUALITY = 70;
 
 function isHeic(buf: Buffer): boolean {
   if (buf.length < 12) return false;
@@ -28,6 +31,25 @@ export function validatePaymentProofBuffer(buf: Buffer): { mime: string } {
     return { mime: "image/webp" };
   }
   throw new BadRequestException("Only JPEG, PNG, and WebP images are accepted");
+}
+
+/** Validate upload, then compress for storage when it shrinks the payload. */
+export async function preparePaymentProofForStorage(buf: Buffer): Promise<{ mime: string; data: Buffer }> {
+  const { mime: originalMime } = validatePaymentProofBuffer(buf);
+  let compressed: Buffer;
+  try {
+    compressed = await sharp(buf)
+      .rotate()
+      .resize(MAX_EDGE_PX, MAX_EDGE_PX, { fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: JPEG_QUALITY })
+      .toBuffer();
+  } catch {
+    throw new BadRequestException("Only JPEG, PNG, and WebP images are accepted");
+  }
+  if (compressed.length < buf.length) {
+    return { mime: "image/jpeg", data: compressed };
+  }
+  return { mime: originalMime, data: buf };
 }
 
 void (function paymentProofUtilSelfCheck() {

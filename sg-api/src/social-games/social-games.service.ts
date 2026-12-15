@@ -9,7 +9,7 @@ import * as bcrypt from "bcrypt";
 import { AuditService } from "../audit/audit.service";
 import { shanghaiTodayIso, shanghaiTomorrowIso } from "../common/shanghai-date";
 import { DbService } from "../db/db.service";
-import { validatePaymentProofBuffer } from "./payment-proof.util";
+import { preparePaymentProofForStorage } from "./payment-proof.util";
 
 const BOOKING_STATUSES = ["pending_payment", "paid", "cancelled", "no_show", "checked_in"] as const;
 export type SgBookingStatus = (typeof BOOKING_STATUSES)[number];
@@ -327,14 +327,14 @@ export class SocialGamesService {
     if (String(row.phone) !== digits) {
       throw new BadRequestException("Phone number does not match this order");
     }
-    const { mime } = validatePaymentProofBuffer(fileBuf);
+    const { mime, data } = await preparePaymentProofForStorage(fileBuf);
     await this.db.query(
       `UPDATE sg_bookings SET
         payment_proof_uploaded_at = NOW(),
         payment_proof_mime = $2,
         payment_proof_data = $3
        WHERE id = $1`,
-      [bookingId, mime, fileBuf],
+      [bookingId, mime, data],
     );
     return { ok: true as const, paymentProofUploaded: true };
   }
