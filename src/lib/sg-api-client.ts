@@ -13,6 +13,40 @@ export function sgApiBaseUrl(): string {
     .replace(/\/$/, "");
 }
 
+export type SgApiSession = {
+  id: string;
+  date: string;
+  time: string;
+  capacity: number;
+  booked: number;
+  closed: boolean;
+};
+
+export type SgPublishedContent = {
+  venueName?: string;
+  locationText?: string;
+  gallery?: { src: string; alt?: string; objectPosition?: string }[];
+};
+
+async function sgGuestFetch<T>(path: string, init?: RequestInit): Promise<T | null> {
+  if (!sgApiEnabled()) return null;
+  try {
+    const res = await fetch(`${sgApiBaseUrl()}${path}`, init);
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+export function fetchSgSessions(): Promise<SgApiSession[] | null> {
+  return sgGuestFetch<SgApiSession[]>("/social-games/sessions");
+}
+
+export function fetchSgPublishedContent(): Promise<SgPublishedContent | null> {
+  return sgGuestFetch<SgPublishedContent>("/social-games/content");
+}
+
 export function getSgAdminToken(): string | null {
   if (typeof localStorage === "undefined") return null;
   return localStorage.getItem(SG_TOKEN_KEY);
@@ -119,10 +153,15 @@ export async function sgCreatePendingBooking(body: {
   }
 }
 
-export async function sgLookupOrders(query: { id?: string; phone?: string }): Promise<SgGuestOrder[] | null> {
+export async function sgLookupOrders(query: {
+  id?: string;
+  phone?: string;
+  dialCode?: string;
+}): Promise<SgGuestOrder[] | null> {
   if (!sgApiEnabled()) return null;
   const q = new URLSearchParams();
   if (query.id?.trim()) q.set("id", query.id.trim());
+  if (query.dialCode?.trim()) q.set("dialCode", query.dialCode.trim());
   if (query.phone?.trim()) q.set("phone", query.phone.trim());
   if (![...q.keys()].length) return [];
   const res = await fetch(`${sgApiBaseUrl()}/social-games/orders/lookup?${q}`);

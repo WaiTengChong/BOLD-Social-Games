@@ -56,8 +56,8 @@ export class SocialGamesPublicController {
 
   @Public()
   @Get("orders/lookup")
-  lookupOrder(@Query("id") id?: string, @Query("phone") phone?: string) {
-    return this.sg.guestLookup({ id, phone });
+  lookupOrder(@Query("id") id?: string, @Query("phone") phone?: string, @Query("dialCode") dialCode?: string) {
+    return this.sg.guestLookup({ id, phone, dialCode });
   }
 
   @Public()
