@@ -37,6 +37,7 @@ type SgBooking = {
   bookingStatus: string;
   sessionId: string;
   paymentProofUploaded?: boolean;
+  createdAt?: string;
 };
 
 const TITLES: Record<SgViewId, string> = {

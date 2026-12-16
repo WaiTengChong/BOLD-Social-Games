@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Search, X } from "lucide-react";
 import { SocialGamesAdminPaymentProofThumb } from "@/components/react-islands/SocialGamesAdminPaymentProofThumb";
+import { formatBookingWaitingSince } from "@/lib/sg-admin-booking-waiting";
 import {
   SG_BODY,
   SG_CTA,
@@ -23,6 +24,7 @@ export type SgAdminBookingRow = {
   partySize: number;
   bookingStatus: string;
   paymentProofUploaded?: boolean;
+  createdAt?: string;
 };
 
 type SearchQ = { phone: string; name: string; date: string; id: string };
@@ -156,6 +158,7 @@ export function SocialGamesAdminApiBookingsTable({
   onConfirmPayment: (id: string) => void;
 }) {
   const showConfirm = tab === "approve";
+  const showWaiting = tab === "approve";
 
   return (
     <>
@@ -179,6 +182,11 @@ export function SocialGamesAdminApiBookingsTable({
                   : b.bookingStatus}
               </span>
             </p>
+            {showWaiting ? (
+              <p className="mt-1 text-on-surface-variant">
+                已等候 · <span className="text-on-surface">{formatBookingWaitingSince(b.createdAt)}</span>
+              </p>
+            ) : null}
             {showConfirm ? (
               <div className="mt-3">
                 <SocialGamesAdminPaymentProofThumb bookingId={b.id} hasProof={Boolean(b.paymentProofUploaded)} />
@@ -201,6 +209,7 @@ export function SocialGamesAdminApiBookingsTable({
               <th className={`py-3 pr-4 ${SG_LABEL}`}>Guest</th>
               <th className={`py-3 pr-4 ${SG_LABEL}`}>Seats</th>
               <th className={`py-3 pr-4 ${SG_LABEL}`}>Status</th>
+              {showWaiting ? <th className={`py-3 pr-4 ${SG_LABEL}`}>Waiting</th> : null}
               <th className={`py-3 pr-4 ${SG_LABEL}`}>Proof</th>
               <th className={`py-3 ${SG_LABEL}`} />
             </tr>
@@ -225,6 +234,9 @@ export function SocialGamesAdminApiBookingsTable({
                       : b.bookingStatus}
                   </span>
                 </td>
+                {showWaiting ? (
+                  <td className="py-3 pr-4 text-on-surface">{formatBookingWaitingSince(b.createdAt)}</td>
+                ) : null}
                 <td className="py-3 pr-4 align-top">
                   {showConfirm ? (
                     <SocialGamesAdminPaymentProofThumb bookingId={b.id} hasProof={Boolean(b.paymentProofUploaded)} />
