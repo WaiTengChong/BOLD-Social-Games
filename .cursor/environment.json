@@ -1,0 +1,13 @@
+{
+  "platform": "macos",
+  "macos": {
+    "xcode": "27"
+  },
+  "baseInstall": "cd /tmp\nexport PATH=\"/opt/homebrew/bin:/usr/local/bin:$PATH\"\nbrew list postgresql@16 >/dev/null 2>&1 || brew install postgresql@16",
+  "install": "[ ! -d '/agent/repos/BOLD-Social-Games' ] || cd '/agent/repos/BOLD-Social-Games' || exit $?\nbash .cursor/cloud-agent-install.sh",
+  "start": "[ ! -d '/agent/repos/BOLD-Social-Games' ] || cd '/agent/repos/BOLD-Social-Games' || exit $?\nbash .cursor/cloud-agent-start.sh",
+  "ports": [
+    { "name": "astro", "port": 4321 },
+    { "name": "sg-api", "port": 3001 }
+  ]
+}
