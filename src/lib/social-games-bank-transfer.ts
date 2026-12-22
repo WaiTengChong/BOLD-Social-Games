@@ -1,4 +1,4 @@
-/** Tony will replace icons and account copy; placeholders only. */
+/** Guest bank-transfer options (MPay + BOC 中銀 FPS). Icons may still be placeholders. */
 
 export type SgBankId = "mpay" | "bank_placeholder";
 
@@ -30,17 +30,21 @@ export const SG_BANK_OPTIONS: readonly SgBankOption[] = [
   },
   {
     id: "bank_placeholder",
-    labelEn: "Second bank (placeholder)",
-    labelZh: "第二銀行（示範名稱）",
+    labelEn: "BOC 中銀 (Bank of China)",
+    labelZh: "BOC 中銀",
     iconSrc: "images/sg-bank-second-placeholder.svg",
     accountLinesZh: [
-      "收款戶口（示範）：第二銀行（正式名稱待 Tony 提供）",
-      "帳號：XXXX-XXXX-XXXX（待 Tony 提供）",
+      "BOLD FPS ID",
+      "MOP FPS ID：15084676",
+      "HKD FPS ID：9813672902",
+      "請使用過數易（FPS）轉帳至以上 FPS ID。",
       "轉帳時請備註訂單電話號碼。",
     ],
     accountLinesEn: [
-      "Transfer account (placeholder): second bank (name TBC from Tony)",
-      "Account no.: XXXX-XXXX-XXXX (pending)",
+      "BOLD FPS ID",
+      "MOP FPS ID: 15084676",
+      "HKD FPS ID: 9813672902",
+      "Please transfer via 過數易 (FPS — Faster Payment System) to the FPS IDs above.",
       "Include your order phone number in the transfer note.",
     ],
   },
