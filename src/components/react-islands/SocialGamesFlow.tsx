@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { MessageKey } from "@/lib/i18n";
+import type { Locale, MessageKey } from "@/lib/i18n";
 import {
   Check,
   ChevronLeft,
@@ -512,6 +512,46 @@ function SeatMap({
   );
 }
 
+function SgAccountCopyButton({ value, locale }: { value: string; locale: Locale }) {
+  const [copied, setCopied] = useState(false);
+  const resetCopiedRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (resetCopiedRef.current !== null) window.clearTimeout(resetCopiedRef.current);
+    };
+  }, []);
+
+  const buttonLabel = copied
+    ? locale === "zh"
+      ? "已複製"
+      : "Copied"
+    : locale === "zh"
+      ? "複製"
+      : "Copy";
+
+  return (
+    <button
+      type="button"
+      className="shrink-0 border border-outline-variant/60 bg-surface px-3 py-2 text-body-sm font-normal normal-case tracking-normal text-primary hover:bg-surface-container-low"
+      onClick={() => {
+        void navigator.clipboard.writeText(value).then(
+          () => {
+            setCopied(true);
+            if (resetCopiedRef.current !== null) window.clearTimeout(resetCopiedRef.current);
+            resetCopiedRef.current = window.setTimeout(() => setCopied(false), 2000);
+          },
+          () => {
+            setCopied(false);
+          },
+        );
+      }}
+    >
+      {buttonLabel}
+    </button>
+  );
+}
+
 export default function SocialGamesFlow() {
   const { t, locale, setLocale } = useLocale();
   const [view, setView] = useState<View>("landing");
@@ -795,8 +835,7 @@ export default function SocialGamesFlow() {
   }
 
   if (view === "payment") {
-    const bankLines =
-      selectedBank && locale === "zh" ? selectedBank.accountLinesZh : selectedBank?.accountLinesEn ?? [];
+    const bankLines = selectedBank?.accountLines ?? [];
     return (
       <GuestFlowWithLang locale={locale} setLocale={setLocale} t={t}>
         <div className={SG_FLOW_SHELL_NARROW}>
@@ -883,10 +922,27 @@ export default function SocialGamesFlow() {
               <p className={`mt-2 ${SG_BODY} text-on-surface`}>
                 {locale === "zh" ? selectedBank.labelZh : selectedBank.labelEn}
               </p>
-              <ul className={`mt-4 list-disc space-y-2 pl-5 ${SG_BODY} text-on-surface-variant`}>
-                {bankLines.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
+              <ul className={`mt-4 space-y-2 ${SG_BODY} text-on-surface-variant`}>
+                {bankLines.map((line) => {
+                  const text = locale === "zh" ? line.textZh : line.textEn;
+                  if (line.emphasize) {
+                    return (
+                      <li key={line.textEn} className="list-none text-body-lg font-semibold text-on-surface">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+                          <span className="min-w-0 flex-1">{text}</span>
+                          {line.copyValue ? (
+                            <SgAccountCopyButton value={line.copyValue} locale={locale} />
+                          ) : null}
+                        </div>
+                      </li>
+                    );
+                  }
+                  return (
+                    <li key={line.textEn} className="ml-5 list-disc">
+                      {text}
+                    </li>
+                  );
+                })}
               </ul>
               {orderId ? (
                 <PaymentProofUpload
