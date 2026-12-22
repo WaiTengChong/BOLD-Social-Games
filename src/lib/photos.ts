@@ -33,6 +33,10 @@ export const SOCIAL_GAMES_GALLERY: GalleryImage[] = [
   },
 ];
 
+/** Published landing clip on GitHub Pages (video/mp4); offloads ECS production bandwidth. */
+export const SOCIAL_GAMES_LANDING_VIDEO_GITHUB =
+  "https://waitengchong.github.io/BOLD-Social-Games/videos/social-games-landing.mp4";
+
 export const VIDEOS = {
   socialGamesLanding: withBase("/videos/social-games-landing.mp4"),
   socialGamesLandingPoster: withBase("/videos/social-games-landing-poster.jpg"),
@@ -42,9 +46,20 @@ export const VIDEOS = {
   socialGamesLanding720: withBase("/videos/social-games-landing-720.mp4"),
 } as const;
 
-/** Desktop review switch on Social Games landing — default is still VIDEOS.socialGamesLanding. */
+/** Guest-facing landing video: GitHub Pages on production builds, local /public in dev. */
+export function socialGamesLandingVideoForGuests(): { src: string; fallbackSrc: string } {
+  const fallbackSrc = VIDEOS.socialGamesLanding;
+  if (import.meta.env.DEV) {
+    return { src: fallbackSrc, fallbackSrc };
+  }
+  return { src: SOCIAL_GAMES_LANDING_VIDEO_GITHUB, fallbackSrc };
+}
+
+const guestLandingVideo = socialGamesLandingVideoForGuests();
+
+/** Desktop review switch on Social Games landing — first option matches guest default. */
 export const SOCIAL_GAMES_LANDING_VIDEO_OPTIONS = [
-  { src: VIDEOS.socialGamesLanding, label: "1080p · original · audio · 7.73 MB" },
+  { src: guestLandingVideo.src, label: "1080p · original · audio · 7.73 MB" },
   { src: VIDEOS.socialGamesLanding1080AudioRemoved, label: "1080p · audio stripped (copy) · 7.51 MB" },
   { src: VIDEOS.socialGamesLanding1080Crf28Noaudio, label: "1080p · CRF 28 · no audio · 5.79 MB" },
   { src: VIDEOS.socialGamesLanding1080Crf32Noaudio, label: "1080p · CRF 32 · no audio · 3.77 MB" },

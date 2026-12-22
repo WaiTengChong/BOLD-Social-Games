@@ -16,7 +16,9 @@ import { SOCIAL_GAMES_DEFAULT_DIAL_CODE, SOCIAL_GAMES_PHONE_DIAL_CODES } from "@
 import {
   SG_PAYMENT_PROOF_PLACEHOLDER,
   SOCIAL_GAMES_GALLERY,
+  SOCIAL_GAMES_LANDING_VIDEO_GITHUB,
   SOCIAL_GAMES_LANDING_VIDEO_OPTIONS,
+  socialGamesLandingVideoForGuests,
   VIDEOS,
   type GalleryImage,
 } from "@/lib/photos";
@@ -186,11 +188,27 @@ function bindLandingVideoAutoplay(el: HTMLVideoElement, muted: boolean): () => v
   };
 }
 
-function LandingBackgroundVideo({ muted, src }: { muted: boolean; src: string }) {
+function landingVideoFallbackSrc(src: string): string | undefined {
+  if (src === SOCIAL_GAMES_LANDING_VIDEO_GITHUB) return VIDEOS.socialGamesLanding;
+  return undefined;
+}
+
+function LandingBackgroundVideo({
+  muted,
+  src,
+}: {
+  muted: boolean;
+  src: string;
+}) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const mutedRef = useRef(muted);
   const [framePainted, setFramePainted] = useState(false);
+  const [activeSrc, setActiveSrc] = useState(src);
   mutedRef.current = muted;
+
+  useEffect(() => {
+    setActiveSrc(src);
+  }, [src]);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -203,7 +221,7 @@ function LandingBackgroundVideo({ muted, src }: { muted: boolean; src: string })
       cleanupPainted();
       cleanupAutoplay();
     };
-  }, [src]);
+  }, [activeSrc]);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -213,6 +231,7 @@ function LandingBackgroundVideo({ muted, src }: { muted: boolean; src: string })
   }, [muted]);
 
   const revealVideo = framePainted;
+  const fallbackSrc = landingVideoFallbackSrc(activeSrc);
 
   return (
     <div className="pointer-events-none absolute inset-0 h-full w-full select-none" aria-hidden>
@@ -225,7 +244,7 @@ function LandingBackgroundVideo({ muted, src }: { muted: boolean; src: string })
       />
       <video
         ref={videoRef}
-        src={src}
+        src={activeSrc}
         poster={VIDEOS.socialGamesLandingPoster}
         autoPlay
         loop
@@ -237,6 +256,9 @@ function LandingBackgroundVideo({ muted, src }: { muted: boolean; src: string })
         controlsList="nodownload nofullscreen noremoteplayback"
         tabIndex={-1}
         className={`sg-landing-video absolute inset-0 h-full w-full transition-opacity duration-200 ${revealVideo ? "opacity-100" : "opacity-0"}`}
+        onError={() => {
+          if (fallbackSrc && activeSrc !== fallbackSrc) setActiveSrc(fallbackSrc);
+        }}
         onContextMenu={(e) => e.preventDefault()}
       />
     </div>
@@ -291,7 +313,7 @@ function GuestFlowWithLang({
 
 function LandingView({ onBook }: { onBook: () => void }) {
   const [soundMuted, setSoundMuted] = useState(true);
-  const [landingVideoSrc, setLandingVideoSrc] = useState<string>(VIDEOS.socialGamesLanding);
+  const [landingVideoSrc, setLandingVideoSrc] = useState<string>(() => socialGamesLandingVideoForGuests().src);
 
   return (
     <section
