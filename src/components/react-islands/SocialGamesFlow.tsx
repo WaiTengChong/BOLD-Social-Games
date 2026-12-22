@@ -27,6 +27,7 @@ import {
   type SgPublishedContent,
 } from "@/lib/sg-api-client";
 import { socialGamesAmountMop, SOCIAL_GAMES_RATE_MOP } from "@/lib/social-games-pricing";
+import { copyTextToClipboard } from "@/lib/copy-to-clipboard";
 import { findSgBank, SG_BANK_OPTIONS, type SgBankId } from "@/lib/social-games-bank-transfer";
 import {
   SG_MY_BOOKING_DEMO_PHONE_MULTI,
@@ -535,16 +536,15 @@ function SgAccountCopyButton({ value, locale }: { value: string; locale: Locale 
       type="button"
       className="shrink-0 border border-outline-variant/60 bg-surface px-3 py-2 text-body-sm font-normal normal-case tracking-normal text-primary hover:bg-surface-container-low"
       onClick={() => {
-        void navigator.clipboard.writeText(value).then(
-          () => {
-            setCopied(true);
-            if (resetCopiedRef.current !== null) window.clearTimeout(resetCopiedRef.current);
-            resetCopiedRef.current = window.setTimeout(() => setCopied(false), 2000);
-          },
-          () => {
+        void copyTextToClipboard(value).then((ok) => {
+          if (!ok) {
             setCopied(false);
-          },
-        );
+            return;
+          }
+          setCopied(true);
+          if (resetCopiedRef.current !== null) window.clearTimeout(resetCopiedRef.current);
+          resetCopiedRef.current = window.setTimeout(() => setCopied(false), 2000);
+        });
       }}
     >
       {buttonLabel}
