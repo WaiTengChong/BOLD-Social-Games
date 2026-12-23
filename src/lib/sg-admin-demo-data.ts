@@ -48,7 +48,7 @@ const DEMO_TODAY = "2026-12-08";
 function sgDemoTomorrowIso(): string {
   const d = new Date(`${DEMO_TODAY}T12:00:00+08:00`);
   d.setDate(d.getDate() + 1);
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(d);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Macau" }).format(d);
 }
 
 const OCCUPIES_SEAT = new Set(["paid", "checked_in"]);

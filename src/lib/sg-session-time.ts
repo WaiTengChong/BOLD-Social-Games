@@ -1,4 +1,4 @@
-/** Session start in Asia/Shanghai from stored YYYY-MM-DD + HH:MM. */
+/** Session start in Asia/Macau (UTC+8) from stored YYYY-MM-DD + HH:MM. */
 export function sgSessionStartMs(dateIso: string, time24: string): number {
   const [h, m] = time24.split(":").map((x) => Number.parseInt(x, 10));
   const hh = Number.isFinite(h) ? h : 0;
