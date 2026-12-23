@@ -86,7 +86,7 @@ export function SocialGamesAdminShell({
         <SignOutBlock className="mt-auto border-t border-outline-variant/40 p-3" onSignOut={onSignOut} />
       </aside>
 
-      <main className="min-w-0 flex-1 px-margin-mobile py-stack-md pb-24 md:px-margin-desktop md:py-stack-lg md:pb-stack-lg">
+      <main className="min-w-0 flex-1 px-margin-mobile py-stack-md pb-[max(7rem,calc(5.5rem+env(safe-area-inset-bottom)))] md:px-margin-desktop md:py-stack-lg md:pb-stack-lg">
         <header className="bold-page-header hidden md:block">
           <h1>{TITLES[view]}</h1>
         </header>

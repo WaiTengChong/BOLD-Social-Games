@@ -48,6 +48,7 @@ import {
 } from "@/lib/sg-api-client";
 import { sgValidatePaymentProofFile } from "@/lib/sg-payment-proof";
 import { SG_BODY, SG_CTA, SG_CTA_OUTLINE, SG_LABEL } from "@/lib/social-games-ui-classes";
+import { sgSessionIsUpcoming } from "@/lib/sg-session-time";
 import { withBase } from "@/lib/utils";
 import {
   findDemoSlot,
@@ -101,7 +102,7 @@ const SG_SEAT_SELECTED =
 function formatSlotDate(slot: SocialGamesDemoSlot, locale: "en" | "zh"): string {
   const tag = locale === "zh" ? "zh-Hant" : "en";
   return new Intl.DateTimeFormat(tag, { weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(
-    new Date(`${slot.dateIso}T12:00:00`),
+    new Date(`${slot.dateIso}T12:00:00+08:00`),
   );
 }
 
@@ -614,7 +615,7 @@ export default function SocialGamesFlow() {
   const sessionRows = useMemo(() => {
     if (apiLive && apiSessions !== null) {
       return apiSessions
-        .filter((s) => !s.closed)
+        .filter((s) => !s.closed && sgSessionIsUpcoming(s.date, s.time))
         .map((s) => ({
           id: s.id,
           dateIso: s.date,
@@ -1625,7 +1626,9 @@ function OrderLookupModal({
                   <p className="text-on-surface-variant">
                     {o.date} · {o.time} · {o.partySize} {locale === "zh" ? "人" : "ppl"}
                   </p>
-                  <p className="text-primary">{locale === "zh" ? o.bookingStatusLabelZh : o.bookingStatus}</p>
+                  <p className="text-primary">
+                    {locale === "zh" ? o.bookingStatusLabelZh : (o.bookingStatusLabelEn ?? o.bookingStatus)}
+                  </p>
                 </li>
               ))}
             </ul>

@@ -21,7 +21,7 @@ export function SocialGamesAdminNextSessions({ sessions }: { sessions: SgNextSes
   return (
     <SgPanel>
       <h2 className="sg-font-heading font-display text-headline-sm uppercase text-primary">Next sessions</h2>
-      <p className={`mt-2 ${SG_BODY} text-on-surface-variant`}>Today and tomorrow — date, time, and guests from bookings</p>
+      <p className={`mt-2 ${SG_BODY} text-on-surface-variant`}>Upcoming sessions — date, time, and guests from bookings</p>
       <ul className="mt-stack-md space-y-4">
         {sessions.map((s) => (
           <li key={s.sessionId} className="border border-outline-variant/40 bg-surface p-4">

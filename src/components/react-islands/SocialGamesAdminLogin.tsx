@@ -17,7 +17,9 @@ export default function SocialGamesAdminLogin() {
           <p>Administrator sign-in · separate from BOLD /console</p>
         </header>
         <section className={SG_PANEL}>
-          <p className={`mb-4 ${SG_BODY} text-on-surface-variant`}>UAT when PUBLIC_SG_API_BASE is configured.</p>
+          <p className={`mb-4 ${SG_BODY} text-on-surface-variant`}>
+            Sign in with your Social Games administrator account.
+          </p>
           <form
             onSubmit={async (e) => {
               e.preventDefault();
