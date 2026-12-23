@@ -18,12 +18,15 @@ import {
   type SgAdminBookingTab,
 } from "@/components/react-islands/SocialGamesAdminBookingsSection";
 import { SocialGamesAdminNextSessions, type SgNextSession } from "@/components/react-islands/SocialGamesAdminNextSessions";
+import { sgSanitizePublishedContent } from "@/lib/sg-content-display";
 import { withBase } from "@/lib/utils";
 
 type Dashboard = {
   todayBookings: number;
   upcomingBookings: number;
   userCount: number;
+  pendingApprovalCount?: number;
+  pendingApproval?: SgBooking[];
   nextSessions: SgNextSession[];
 };
 type SgBooking = {
@@ -37,6 +40,9 @@ type SgBooking = {
   bookingStatus: string;
   sessionId: string;
   paymentProofUploaded?: boolean;
+  createdAt?: string;
+  remainingSeats?: number;
+  capacity?: number;
 };
 
 const TITLES: Record<SgViewId, string> = {
@@ -88,7 +94,8 @@ export default function SocialGamesAdminApp({ view }: { view: SgViewId }) {
     if (v === "slots") setSessions(await sgAdminApiFetch("/social-games/admin/sessions"));
     if (v === "content") {
       const draft = await sgAdminApiFetch<Record<string, unknown>>("/social-games/admin/content/draft");
-      setContentDraft(JSON.stringify(draft, null, 2));
+      const forDisplay = sgSanitizePublishedContent(draft) ?? draft;
+      setContentDraft(JSON.stringify(forDisplay, null, 2));
     }
     if (v === "audit") setAudit(await sgAdminApiFetch("/social-games/admin/audit"));
   }
@@ -104,9 +111,22 @@ export default function SocialGamesAdminApp({ view }: { view: SgViewId }) {
     try {
       await sgAdminApiFetch(`/social-games/admin/bookings/${bookingId}/confirm-payment`, { method: "POST" });
       setBookings(await refreshBookingsList(searchActive, searchQ, bookingTab));
+      if (view === "dashboard") setDash(await sgAdminApiFetch("/social-games/admin/dashboard"));
     } catch (e) {
       const text = e instanceof Error ? e.message : "Confirm failed";
       setMsg(text.includes("位置不足") ? `${text} — 請聯絡客人` : text);
+    }
+  }
+
+  async function cancelBooking(bookingId: string) {
+    setMsg(null);
+    try {
+      await sgAdminApiFetch(`/social-games/admin/bookings/${bookingId}/cancel`, { method: "POST" });
+      setBookings(await refreshBookingsList(searchActive, searchQ, bookingTab));
+      if (view === "dashboard") setDash(await sgAdminApiFetch("/social-games/admin/dashboard"));
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Cancel failed");
+      throw e;
     }
   }
 
@@ -138,11 +158,26 @@ export default function SocialGamesAdminApp({ view }: { view: SgViewId }) {
 
       {view === "dashboard" && dash ? (
         <div className="space-y-stack-md">
-          <div className="grid gap-stack-md sm:grid-cols-3">
+          <div className="grid gap-stack-md sm:grid-cols-2 lg:grid-cols-4">
             <Kpi label="Today's bookings" value={dash.todayBookings} />
             <Kpi label="Upcoming" value={dash.upcomingBookings} />
+            <Kpi label="Awaiting approval" value={dash.pendingApprovalCount ?? 0} />
             <Kpi label="Guests" value={dash.userCount} />
           </div>
+          {(dash.pendingApproval?.length ?? 0) > 0 ? (
+            <SgPanel>
+              <h2 className="sg-font-heading font-display text-headline-sm uppercase text-primary">Awaiting approval</h2>
+              <p className={`mt-2 ${SG_BODY} text-on-surface-variant`}>
+                Transfer screenshots uploaded — confirm payment on the Bookings tab.
+              </p>
+              <SocialGamesAdminApiBookingsTable
+                bookings={dash.pendingApproval ?? []}
+                tab="approve"
+                onConfirmPayment={(id) => void confirmPayment(id)}
+                onCancelBooking={(id) => cancelBooking(id)}
+              />
+            </SgPanel>
+          ) : null}
           <SocialGamesAdminNextSessions sessions={dash.nextSessions ?? []} />
         </div>
       ) : null}
@@ -173,6 +208,7 @@ export default function SocialGamesAdminApp({ view }: { view: SgViewId }) {
               bookings={bookings}
               tab={searchActive ? "approve" : bookingTab}
               onConfirmPayment={(id) => void confirmPayment(id)}
+              onCancelBooking={(id) => cancelBooking(id)}
             />
           </SgPanel>
         </div>
@@ -216,19 +252,27 @@ export default function SocialGamesAdminApp({ view }: { view: SgViewId }) {
                 <p className="mt-1 text-on-surface-variant">
                   Cap {s.capacity} · Booked {s.booked}
                 </p>
-                <button
-                  type="button"
-                  className={`mt-3 w-full ${SG_CTA_OUTLINE} ${SG_TOUCH}`}
-                  onClick={async () => {
-                    await sgAdminApiFetch(`/social-games/admin/sessions/${s.id}`, {
-                      method: "PATCH",
-                      body: JSON.stringify({ closed: !s.closed }),
-                    });
-                    setSessions(await sgAdminApiFetch("/social-games/admin/sessions"));
-                  }}
-                >
-                  {s.closed ? "Open" : "Close"}
-                </button>
+                <div className="mt-3 flex flex-col gap-2">
+                  <a
+                    href={withBase(`/social-games-admin/session-players?session=${encodeURIComponent(s.id)}`)}
+                    className={`text-center ${SG_CTA_OUTLINE} ${SG_TOUCH}`}
+                  >
+                    Player
+                  </a>
+                  <button
+                    type="button"
+                    className={`w-full ${SG_CTA_OUTLINE} ${SG_TOUCH}`}
+                    onClick={async () => {
+                      await sgAdminApiFetch(`/social-games/admin/sessions/${s.id}`, {
+                        method: "PATCH",
+                        body: JSON.stringify({ closed: !s.closed }),
+                      });
+                      setSessions(await sgAdminApiFetch("/social-games/admin/sessions"));
+                    }}
+                  >
+                    {s.closed ? "Open" : "Close"}
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
@@ -253,19 +297,27 @@ export default function SocialGamesAdminApp({ view }: { view: SgViewId }) {
                     <td className="py-3 pr-4">{s.capacity}</td>
                     <td className="py-3 pr-4">{s.booked}</td>
                     <td className="py-3">
-                      <button
-                        type="button"
-                        className={SG_CTA_OUTLINE}
-                        onClick={async () => {
-                          await sgAdminApiFetch(`/social-games/admin/sessions/${s.id}`, {
-                            method: "PATCH",
-                            body: JSON.stringify({ closed: !s.closed }),
-                          });
-                          setSessions(await sgAdminApiFetch("/social-games/admin/sessions"));
-                        }}
-                      >
-                        {s.closed ? "Open" : "Close"}
-                      </button>
+                      <div className="flex flex-wrap gap-2">
+                        <a
+                          href={withBase(`/social-games-admin/session-players?session=${encodeURIComponent(s.id)}`)}
+                          className={SG_CTA_OUTLINE}
+                        >
+                          Player
+                        </a>
+                        <button
+                          type="button"
+                          className={SG_CTA_OUTLINE}
+                          onClick={async () => {
+                            await sgAdminApiFetch(`/social-games/admin/sessions/${s.id}`, {
+                              method: "PATCH",
+                              body: JSON.stringify({ closed: !s.closed }),
+                            });
+                            setSessions(await sgAdminApiFetch("/social-games/admin/sessions"));
+                          }}
+                        >
+                          {s.closed ? "Open" : "Close"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -398,7 +450,13 @@ export default function SocialGamesAdminApp({ view }: { view: SgViewId }) {
 }
 
 async function fetchBookingsForTab(tab: SgAdminBookingTab): Promise<SgBooking[]> {
-  return sgAdminApiFetch(tab === "approve" ? "/social-games/admin/bookings/approve" : "/social-games/admin/bookings/paid");
+  const path =
+    tab === "approve"
+      ? "/social-games/admin/bookings/approve"
+      : tab === "paid"
+        ? "/social-games/admin/bookings/paid"
+        : "/social-games/admin/bookings/refund";
+  return sgAdminApiFetch(path);
 }
 
 async function refreshBookingsList(

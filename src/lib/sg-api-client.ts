@@ -124,6 +124,7 @@ export type SgAdminBooking = {
   bookingStatus: string;
   sessionId?: string;
   paymentProofUploaded?: boolean;
+  createdAt?: string;
 };
 
 export async function sgCreatePendingBooking(body: {

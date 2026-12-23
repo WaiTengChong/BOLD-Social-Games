@@ -35,7 +35,7 @@ export class SocialGamesPublicController {
   @Public()
   @Get("sessions")
   sessions() {
-    return this.sg.listSessions();
+    return this.sg.listSessions({ guestBookableOnly: true });
   }
 
   /** Guest flow: persist after demo payment when API is configured */
@@ -121,6 +121,11 @@ export class SocialGamesAdminController {
     return this.sg.bookingsForPaid();
   }
 
+  @Get("bookings/refund")
+  refundBookings() {
+    return this.sg.bookingsForRefund();
+  }
+
   @Post("bookings")
   create(@Req() req: Request & { user: JwtPayload }, @Body() body: Parameters<SocialGamesService["adminCreate"]>[1]) {
     return this.sg.adminCreate(this.actor(req), body);
@@ -129,6 +134,11 @@ export class SocialGamesAdminController {
   @Post("bookings/:id/confirm-payment")
   confirmPayment(@Req() req: Request & { user: JwtPayload }, @Param("id") id: string) {
     return this.sg.confirmPayment(this.actor(req), id);
+  }
+
+  @Post("bookings/:id/cancel")
+  cancelBooking(@Req() req: Request & { user: JwtPayload }, @Param("id") id: string) {
+    return this.sg.cancelBooking(this.actor(req), id);
   }
 
   @Get("bookings/:id/payment-proof")
@@ -151,6 +161,11 @@ export class SocialGamesAdminController {
   @Get("sessions")
   sessions() {
     return this.sg.listSessions();
+  }
+
+  @Get("sessions/:id/players")
+  sessionPlayers(@Param("id") id: string) {
+    return this.sg.sessionPaidPlayers(id);
   }
 
   @Post("sessions")
