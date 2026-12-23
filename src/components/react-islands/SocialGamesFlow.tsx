@@ -48,6 +48,7 @@ import {
 } from "@/lib/sg-api-client";
 import { sgValidatePaymentProofFile } from "@/lib/sg-payment-proof";
 import { SG_BODY, SG_CTA, SG_CTA_OUTLINE, SG_LABEL } from "@/lib/social-games-ui-classes";
+import { sgSanitizePublishedContent } from "@/lib/sg-content-display";
 import { sgSessionIsUpcoming } from "@/lib/sg-session-time";
 import { withBase } from "@/lib/utils";
 import {
@@ -643,10 +644,13 @@ export default function SocialGamesFlow() {
     return SOCIAL_GAMES_GALLERY;
   }, [apiLive, publishedContent]);
 
+  const publishedForDisplay = sgSanitizePublishedContent(publishedContent);
   const venueName =
-    apiLive && publishedContent?.venueName ? publishedContent.venueName : t(PLACEHOLDER_VENUE_KEY);
+    apiLive && publishedForDisplay?.venueName ? publishedForDisplay.venueName : t(PLACEHOLDER_VENUE_KEY);
   const locationText =
-    apiLive && publishedContent?.locationText ? publishedContent.locationText : t(PLACEHOLDER_LOCATION_KEY);
+    apiLive && publishedForDisplay?.locationText
+      ? publishedForDisplay.locationText
+      : t(PLACEHOLDER_LOCATION_KEY);
 
   const selectedSession = sessionRows.find((s) => s.id === selectedSlotId);
   const selectedSlot = selectedSession

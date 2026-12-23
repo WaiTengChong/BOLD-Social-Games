@@ -13,6 +13,7 @@ import {
   shanghaiTodayIso,
 } from "../common/shanghai-date";
 import { DbService } from "../db/db.service";
+import { sgSanitizeContentPayload } from "./sg-content-display.util";
 import { preparePaymentProofForStorage } from "./payment-proof.util";
 
 const BOOKING_STATUSES = ["pending_payment", "paid", "cancelled", "no_show", "checked_in"] as const;
@@ -585,12 +586,18 @@ export class SocialGamesService {
 
   async getPublishedContent() {
     const { rows } = await this.db.query<{ published_payload: unknown }>(`SELECT published_payload FROM sg_content WHERE id = 1`);
-    return rows[0]?.published_payload ?? {};
+    const payload = rows[0]?.published_payload ?? {};
+    return typeof payload === "object" && payload !== null && !Array.isArray(payload)
+      ? sgSanitizeContentPayload(payload as Record<string, unknown>)
+      : payload;
   }
 
   async getDraftContent() {
     const { rows } = await this.db.query<{ draft_payload: unknown }>(`SELECT draft_payload FROM sg_content WHERE id = 1`);
-    return rows[0]?.draft_payload ?? {};
+    const payload = rows[0]?.draft_payload ?? {};
+    return typeof payload === "object" && payload !== null && !Array.isArray(payload)
+      ? sgSanitizeContentPayload(payload as Record<string, unknown>)
+      : payload;
   }
 
   async saveDraft(actor: { id: string; label: string }, payload: unknown) {

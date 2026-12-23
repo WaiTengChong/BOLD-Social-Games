@@ -18,6 +18,7 @@ import {
   type SgAdminBookingTab,
 } from "@/components/react-islands/SocialGamesAdminBookingsSection";
 import { SocialGamesAdminNextSessions, type SgNextSession } from "@/components/react-islands/SocialGamesAdminNextSessions";
+import { sgSanitizePublishedContent } from "@/lib/sg-content-display";
 import { withBase } from "@/lib/utils";
 
 type Dashboard = {
@@ -93,7 +94,8 @@ export default function SocialGamesAdminApp({ view }: { view: SgViewId }) {
     if (v === "slots") setSessions(await sgAdminApiFetch("/social-games/admin/sessions"));
     if (v === "content") {
       const draft = await sgAdminApiFetch<Record<string, unknown>>("/social-games/admin/content/draft");
-      setContentDraft(JSON.stringify(draft, null, 2));
+      const forDisplay = sgSanitizePublishedContent(draft) ?? draft;
+      setContentDraft(JSON.stringify(forDisplay, null, 2));
     }
     if (v === "audit") setAudit(await sgAdminApiFetch("/social-games/admin/audit"));
   }
