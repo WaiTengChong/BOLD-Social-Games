@@ -59,7 +59,6 @@ import {
   socialGamesRemainingSeats,
   type SocialGamesDemoSlot,
 } from "@/lib/social-games-demo-slots";
-import type { Locale } from "@/lib/i18n";
 import { useLocale } from "@/lib/use-locale";
 
 type View = "landing" | "form" | "myBooking" | "payment" | "success";
