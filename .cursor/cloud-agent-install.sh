@@ -19,8 +19,9 @@ if [[ ! -f sg-api/.env ]]; then
   gsed -i 's|:5434/|:5432/|' sg-api/.env 2>/dev/null || sed -i '' 's|:5434/|:5432/|' sg-api/.env
 fi
 
+PGDATA="/opt/homebrew/var/postgresql@16"
 if ! brew services list 2>/dev/null | awk '$1=="postgresql@16"{print $2}' | grep -qx started; then
-  brew services start postgresql@16
+  pg_ctl -D "$PGDATA" status >/dev/null 2>&1 || pg_ctl -D "$PGDATA" -l /tmp/pg-install.log start
 fi
 
 for _ in $(seq 1 60); do
@@ -35,3 +36,9 @@ psql postgres -v ON_ERROR_STOP=1 -tc "SELECT 1 FROM pg_database WHERE datname = 
   || createdb -O bold social_games
 
 ( cd sg-api && npm run db:setup )
+
+# ponytail: stop Postgres before the environment build snapshot; start.sh uses brew services.
+if pg_ctl -D "$PGDATA" status >/dev/null 2>&1; then
+  pg_ctl -D "$PGDATA" stop -m fast || true
+fi
+brew services stop postgresql@16 2>/dev/null || true
