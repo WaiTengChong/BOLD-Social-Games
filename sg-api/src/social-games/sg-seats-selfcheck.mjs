@@ -1,6 +1,6 @@
-/** ponytail: smallest runnable check — pending orders must not reduce remaining seats */
+/** ponytail: smallest runnable check — active pending_payment holds a seat */
 
-const OCCUPIES = new Set(["paid", "checked_in"]);
+const OCCUPIES = new Set(["paid", "checked_in", "pending_payment"]);
 
 function remaining(capacity, bookings, excludeId) {
   let booked = 0;
@@ -18,8 +18,8 @@ const bookings = [
   { id: "b", status: "pending_payment", partySize: 4 },
 ];
 const left = remaining(capacity, bookings);
-if (left !== 5) {
-  console.error("expected 5 seats left, got", left);
+if (left !== 1) {
+  console.error("expected 1 seat left, got", left);
   process.exit(1);
 }
 console.log("sg-seats-selfcheck ok");

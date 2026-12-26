@@ -15,7 +15,7 @@ async function main() {
 
   const sgDefaultContent = {
     venueName: "Social Games Lounge",
-    locationText: "Lisboeta Macau — demo venue copy for UAT",
+    locationText: "Lisboeta Macau",
     gallery: [],
   };
   await pool.query(

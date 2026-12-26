@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { MessageKey } from "@/lib/i18n";
+import type { Locale, MessageKey } from "@/lib/i18n";
 import {
   Check,
   ChevronLeft,
@@ -16,7 +16,9 @@ import { SOCIAL_GAMES_DEFAULT_DIAL_CODE, SOCIAL_GAMES_PHONE_DIAL_CODES } from "@
 import {
   SG_PAYMENT_PROOF_PLACEHOLDER,
   SOCIAL_GAMES_GALLERY,
+  SOCIAL_GAMES_LANDING_VIDEO_GITHUB,
   SOCIAL_GAMES_LANDING_VIDEO_OPTIONS,
+  socialGamesLandingVideoForGuests,
   VIDEOS,
   type GalleryImage,
 } from "@/lib/photos";
@@ -27,6 +29,7 @@ import {
   type SgPublishedContent,
 } from "@/lib/sg-api-client";
 import { socialGamesAmountMop, SOCIAL_GAMES_RATE_MOP } from "@/lib/social-games-pricing";
+import { copyTextToClipboard } from "@/lib/copy-to-clipboard";
 import { findSgBank, SG_BANK_OPTIONS, type SgBankId } from "@/lib/social-games-bank-transfer";
 import {
   SG_MY_BOOKING_DEMO_PHONE_MULTI,
@@ -45,6 +48,8 @@ import {
 } from "@/lib/sg-api-client";
 import { sgValidatePaymentProofFile } from "@/lib/sg-payment-proof";
 import { SG_BODY, SG_CTA, SG_CTA_OUTLINE, SG_LABEL } from "@/lib/social-games-ui-classes";
+import { sgSanitizePublishedContent } from "@/lib/sg-content-display";
+import { sgSessionIsUpcoming } from "@/lib/sg-session-time";
 import { withBase } from "@/lib/utils";
 import {
   findDemoSlot,
@@ -54,7 +59,6 @@ import {
   socialGamesRemainingSeats,
   type SocialGamesDemoSlot,
 } from "@/lib/social-games-demo-slots";
-import type { Locale } from "@/lib/i18n";
 import { useLocale } from "@/lib/use-locale";
 
 type View = "landing" | "form" | "myBooking" | "payment" | "success";
@@ -98,7 +102,7 @@ const SG_SEAT_SELECTED =
 function formatSlotDate(slot: SocialGamesDemoSlot, locale: "en" | "zh"): string {
   const tag = locale === "zh" ? "zh-Hant" : "en";
   return new Intl.DateTimeFormat(tag, { weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(
-    new Date(`${slot.dateIso}T12:00:00`),
+    new Date(`${slot.dateIso}T12:00:00+08:00`),
   );
 }
 
@@ -185,11 +189,27 @@ function bindLandingVideoAutoplay(el: HTMLVideoElement, muted: boolean): () => v
   };
 }
 
-function LandingBackgroundVideo({ muted, src }: { muted: boolean; src: string }) {
+function landingVideoFallbackSrc(src: string): string | undefined {
+  if (src === SOCIAL_GAMES_LANDING_VIDEO_GITHUB) return VIDEOS.socialGamesLanding;
+  return undefined;
+}
+
+function LandingBackgroundVideo({
+  muted,
+  src,
+}: {
+  muted: boolean;
+  src: string;
+}) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const mutedRef = useRef(muted);
   const [framePainted, setFramePainted] = useState(false);
+  const [activeSrc, setActiveSrc] = useState(src);
   mutedRef.current = muted;
+
+  useEffect(() => {
+    setActiveSrc(src);
+  }, [src]);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -202,7 +222,7 @@ function LandingBackgroundVideo({ muted, src }: { muted: boolean; src: string })
       cleanupPainted();
       cleanupAutoplay();
     };
-  }, [src]);
+  }, [activeSrc]);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -212,6 +232,7 @@ function LandingBackgroundVideo({ muted, src }: { muted: boolean; src: string })
   }, [muted]);
 
   const revealVideo = framePainted;
+  const fallbackSrc = landingVideoFallbackSrc(activeSrc);
 
   return (
     <div className="pointer-events-none absolute inset-0 h-full w-full select-none" aria-hidden>
@@ -224,7 +245,7 @@ function LandingBackgroundVideo({ muted, src }: { muted: boolean; src: string })
       />
       <video
         ref={videoRef}
-        src={src}
+        src={activeSrc}
         poster={VIDEOS.socialGamesLandingPoster}
         autoPlay
         loop
@@ -236,6 +257,9 @@ function LandingBackgroundVideo({ muted, src }: { muted: boolean; src: string })
         controlsList="nodownload nofullscreen noremoteplayback"
         tabIndex={-1}
         className={`sg-landing-video absolute inset-0 h-full w-full transition-opacity duration-200 ${revealVideo ? "opacity-100" : "opacity-0"}`}
+        onError={() => {
+          if (fallbackSrc && activeSrc !== fallbackSrc) setActiveSrc(fallbackSrc);
+        }}
         onContextMenu={(e) => e.preventDefault()}
       />
     </div>
@@ -290,7 +314,7 @@ function GuestFlowWithLang({
 
 function LandingView({ onBook }: { onBook: () => void }) {
   const [soundMuted, setSoundMuted] = useState(true);
-  const [landingVideoSrc, setLandingVideoSrc] = useState<string>(VIDEOS.socialGamesLanding);
+  const [landingVideoSrc, setLandingVideoSrc] = useState<string>(() => socialGamesLandingVideoForGuests().src);
 
   return (
     <section
@@ -512,6 +536,45 @@ function SeatMap({
   );
 }
 
+function SgAccountCopyButton({ value, locale }: { value: string; locale: Locale }) {
+  const [copied, setCopied] = useState(false);
+  const resetCopiedRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (resetCopiedRef.current !== null) window.clearTimeout(resetCopiedRef.current);
+    };
+  }, []);
+
+  const buttonLabel = copied
+    ? locale === "zh"
+      ? "已複製"
+      : "Copied"
+    : locale === "zh"
+      ? "複製"
+      : "Copy";
+
+  return (
+    <button
+      type="button"
+      className="shrink-0 border border-outline-variant/60 bg-surface px-3 py-2 text-body-sm font-normal normal-case tracking-normal text-primary hover:bg-surface-container-low"
+      onClick={() => {
+        void copyTextToClipboard(value).then((ok) => {
+          if (!ok) {
+            setCopied(false);
+            return;
+          }
+          setCopied(true);
+          if (resetCopiedRef.current !== null) window.clearTimeout(resetCopiedRef.current);
+          resetCopiedRef.current = window.setTimeout(() => setCopied(false), 2000);
+        });
+      }}
+    >
+      {buttonLabel}
+    </button>
+  );
+}
+
 export default function SocialGamesFlow() {
   const { t, locale, setLocale } = useLocale();
   const [view, setView] = useState<View>("landing");
@@ -552,7 +615,7 @@ export default function SocialGamesFlow() {
   const sessionRows = useMemo(() => {
     if (apiLive && apiSessions !== null) {
       return apiSessions
-        .filter((s) => !s.closed)
+        .filter((s) => !s.closed && sgSessionIsUpcoming(s.date, s.time))
         .map((s) => ({
           id: s.id,
           dateIso: s.date,
@@ -580,10 +643,13 @@ export default function SocialGamesFlow() {
     return SOCIAL_GAMES_GALLERY;
   }, [apiLive, publishedContent]);
 
+  const publishedForDisplay = sgSanitizePublishedContent(publishedContent);
   const venueName =
-    apiLive && publishedContent?.venueName ? publishedContent.venueName : t(PLACEHOLDER_VENUE_KEY);
+    apiLive && publishedForDisplay?.venueName ? publishedForDisplay.venueName : t(PLACEHOLDER_VENUE_KEY);
   const locationText =
-    apiLive && publishedContent?.locationText ? publishedContent.locationText : t(PLACEHOLDER_LOCATION_KEY);
+    apiLive && publishedForDisplay?.locationText
+      ? publishedForDisplay.locationText
+      : t(PLACEHOLDER_LOCATION_KEY);
 
   const selectedSession = sessionRows.find((s) => s.id === selectedSlotId);
   const selectedSlot = selectedSession
@@ -795,8 +861,7 @@ export default function SocialGamesFlow() {
   }
 
   if (view === "payment") {
-    const bankLines =
-      selectedBank && locale === "zh" ? selectedBank.accountLinesZh : selectedBank?.accountLinesEn ?? [];
+    const bankLines = selectedBank?.accountLines ?? [];
     return (
       <GuestFlowWithLang locale={locale} setLocale={setLocale} t={t}>
         <div className={SG_FLOW_SHELL_NARROW}>
@@ -883,10 +948,27 @@ export default function SocialGamesFlow() {
               <p className={`mt-2 ${SG_BODY} text-on-surface`}>
                 {locale === "zh" ? selectedBank.labelZh : selectedBank.labelEn}
               </p>
-              <ul className={`mt-4 list-disc space-y-2 pl-5 ${SG_BODY} text-on-surface-variant`}>
-                {bankLines.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
+              <ul className={`mt-4 space-y-2 ${SG_BODY} text-on-surface-variant`}>
+                {bankLines.map((line) => {
+                  const text = locale === "zh" ? line.textZh : line.textEn;
+                  if (line.emphasize) {
+                    return (
+                      <li key={line.textEn} className="list-none text-body-lg font-semibold text-on-surface">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+                          <span className="min-w-0 flex-1">{text}</span>
+                          {line.copyValue ? (
+                            <SgAccountCopyButton value={line.copyValue} locale={locale} />
+                          ) : null}
+                        </div>
+                      </li>
+                    );
+                  }
+                  return (
+                    <li key={line.textEn} className="ml-5 list-disc">
+                      {text}
+                    </li>
+                  );
+                })}
               </ul>
               {orderId ? (
                 <PaymentProofUpload
@@ -1547,7 +1629,9 @@ function OrderLookupModal({
                   <p className="text-on-surface-variant">
                     {o.date} · {o.time} · {o.partySize} {locale === "zh" ? "人" : "ppl"}
                   </p>
-                  <p className="text-primary">{locale === "zh" ? o.bookingStatusLabelZh : o.bookingStatus}</p>
+                  <p className="text-primary">
+                    {locale === "zh" ? o.bookingStatusLabelZh : (o.bookingStatusLabelEn ?? o.bookingStatus)}
+                  </p>
                 </li>
               ))}
             </ul>

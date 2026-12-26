@@ -507,7 +507,7 @@ const en = {
   "socialGames.myBooking.title": "My booking",
   "socialGames.myBooking.phone": "Phone number",
   "socialGames.myBooking.search": "OK search",
-  "socialGames.myBooking.awaitingPaymentStatus": "Awaiting payment",
+  "socialGames.myBooking.awaitingPaymentStatus": "Pending payment",
   "socialGames.myBooking.processingStatus": "Booking is being processed",
   "socialGames.myBooking.notFound": "No booking found for this phone number.",
   "socialGames.myBooking.demoHint":
@@ -527,11 +527,11 @@ const en = {
   "socialGames.payment.noCharge": "Seats are not reserved until your bank transfer is confirmed in our system.",
   "socialGames.success.title": "Order created",
   "socialGames.success.message":
-    "Your order is awaiting payment. Transfer using the bank details, upload your transfer screenshot under My booking, then we will process your booking.",
+    "Pending payment (待付款). Transfer using the bank details, then upload your transfer screenshot under My booking. After upload your status becomes booking is being processed (預約正在處理中).",
   "socialGames.proof.uploadLabel": "Upload transfer screenshot",
   "socialGames.proof.uploadHint": "JPEG, PNG, or WebP · max 5MB",
   "socialGames.proof.uploading": "Uploading…",
-  "socialGames.proof.uploadSuccess": "Screenshot received — your booking is being processed.",
+  "socialGames.proof.uploadSuccess": "Screenshot received — booking is being processed (預約正在處理中).",
   "socialGames.proof.uploadCta": "Choose image",
   "socialGames.proof.errorEmpty": "Please choose an image.",
   "socialGames.proof.errorSize": "Image must be 5MB or smaller.",
@@ -1073,7 +1073,8 @@ const zh: Record<MessageKey, string> = {
   "socialGames.payment.amountZh": "澳門元 {amount}",
   "socialGames.payment.noCharge": "轉帳確認收款前不會為您保留座位。",
   "socialGames.success.title": "訂單已建立",
-  "socialGames.success.message": "訂單狀態為待付款。請依轉帳資料付款，並於「My booking」上傳轉帳截圖，上傳成功後即進入預約處理流程。",
+  "socialGames.success.message":
+    "訂單狀態為待付款。請依轉帳資料付款，並於「My booking」上傳轉帳截圖；上傳後狀態為預約正在處理中。",
   "socialGames.proof.uploadLabel": "上傳轉帳截圖",
   "socialGames.proof.uploadHint": "JPEG、PNG 或 WebP · 最大 5MB",
   "socialGames.proof.uploading": "上傳中…",

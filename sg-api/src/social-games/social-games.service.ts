@@ -7,15 +7,20 @@ import {
 } from "@nestjs/common";
 import * as bcrypt from "bcrypt";
 import { AuditService } from "../audit/audit.service";
-import { shanghaiTodayIso, shanghaiTomorrowIso } from "../common/shanghai-date";
+import {
+  isSessionUpcoming,
+  pgDateToIso,
+  shanghaiTodayIso,
+} from "../common/shanghai-date";
 import { DbService } from "../db/db.service";
+import { sgSanitizeContentPayload } from "./sg-content-display.util";
 import { preparePaymentProofForStorage } from "./payment-proof.util";
 
 const BOOKING_STATUSES = ["pending_payment", "paid", "cancelled", "no_show", "checked_in"] as const;
 export type SgBookingStatus = (typeof BOOKING_STATUSES)[number];
 
-/** ponytail: pending_payment does not occupy seats until admin confirms transfer */
-const OCCUPIES_SEAT_STATUSES = ["paid", "checked_in"] as const;
+/** Active bookings that hold seats until cancelled or no-show. */
+const OCCUPIES_SEAT_STATUSES = ["pending_payment", "paid", "checked_in"] as const;
 
 @Injectable()
 export class SocialGamesService {
@@ -31,7 +36,7 @@ export class SocialGamesService {
       username: string;
       password_hash: string;
       display_name: string;
-    }>(`SELECT * FROM sg_admins WHERE username = $1`, [u]);
+    }>(`SELECT * FROM sg_admins WHERE LOWER(username) = LOWER($1)`, [u]);
     if (rows.length === 0) throw new UnauthorizedException("Invalid credentials");
     const ok = await bcrypt.compare(password, rows[0].password_hash);
     if (!ok) throw new UnauthorizedException("Invalid credentials");
@@ -44,28 +49,34 @@ export class SocialGamesService {
       today_bookings: string;
       upcoming: string;
       users: string;
+      pending_approval: string;
     }>(
       `SELECT
         (SELECT COUNT(*)::text FROM sg_bookings b
           JOIN sg_sessions s ON s.id = b.session_id
-          WHERE s.session_date = $1::date AND b.booking_status NOT IN ('cancelled')) AS today_bookings,
+          WHERE s.session_date = $1::date AND b.booking_status NOT IN ('cancelled', 'no_show')) AS today_bookings,
         (SELECT COUNT(*)::text FROM sg_bookings b
           JOIN sg_sessions s ON s.id = b.session_id
-          WHERE s.session_date > $1::date AND b.booking_status NOT IN ('cancelled')) AS upcoming,
-        (SELECT COUNT(*)::text FROM sg_guests) AS users`,
+          WHERE s.session_date > $1::date AND b.booking_status NOT IN ('cancelled', 'no_show')) AS upcoming,
+        (SELECT COUNT(*)::text FROM sg_guests) AS users,
+        (SELECT COUNT(*)::text FROM sg_bookings
+          WHERE booking_status = 'pending_payment' AND payment_proof_uploaded_at IS NOT NULL) AS pending_approval`,
       [today],
     );
     const row = counts.rows[0];
-    const nextSessions = await this.nextSessionsWithPlayers(today, shanghaiTomorrowIso());
+    const pendingApproval = await this.bookingsByStatuses(["pending_payment"], true);
+    const nextSessions = await this.nextSessionsWithPlayers(today);
     return {
       todayBookings: Number(row?.today_bookings ?? 0),
       upcomingBookings: Number(row?.upcoming ?? 0),
       userCount: Number(row?.users ?? 0),
+      pendingApprovalCount: Number(row?.pending_approval ?? 0),
+      pendingApproval,
       nextSessions,
     };
   }
 
-  async nextSessionsWithPlayers(todayIso: string, throughIso: string) {
+  async nextSessionsWithPlayers(fromDateIso: string) {
     const { rows } = await this.db.query<{
       session_id: string;
       session_date: Date;
@@ -78,11 +89,11 @@ export class SocialGamesService {
               b.guest_name, b.dial_code, b.phone
        FROM sg_sessions s
        LEFT JOIN sg_bookings b
-         ON b.session_id = s.id AND b.booking_status <> 'cancelled'
-       WHERE s.session_date >= $1::date AND s.session_date <= $2::date
+         ON b.session_id = s.id AND b.booking_status NOT IN ('cancelled', 'no_show')
+       WHERE s.session_date >= $1::date AND s.closed = false
        ORDER BY s.session_date, s.session_time, b.guest_name NULLS LAST
        LIMIT 500`,
-      [todayIso, throughIso],
+      [fromDateIso],
     );
     const byId = new Map<
       string,
@@ -93,7 +104,7 @@ export class SocialGamesService {
       if (!slot) {
         slot = {
           sessionId: r.session_id,
-          date: this.dateIso(r.session_date),
+          date: pgDateToIso(r.session_date),
           time: r.session_time,
           players: [],
         };
@@ -107,7 +118,9 @@ export class SocialGamesService {
         });
       }
     }
-    return [...byId.values()];
+    return [...byId.values()]
+      .filter((s) => isSessionUpcoming(s.date, s.time))
+      .slice(0, 12);
   }
 
   async searchBookings(filters: {
@@ -162,24 +175,29 @@ export class SocialGamesService {
   }
 
   async bookingsForApprove() {
-    return this.bookingsByStatuses(["pending_payment"]);
+    return this.bookingsByStatuses(["pending_payment"], true);
   }
 
   async bookingsForPaid() {
     return this.bookingsByStatuses(["paid", "checked_in"]);
   }
 
-  private async bookingsByStatuses(statuses: string[]) {
+  async bookingsForRefund() {
+    return this.bookingsByStatuses(["cancelled"]);
+  }
+
+  private async bookingsByStatuses(statuses: string[], proofUploadedOnly = false) {
+    const proofClause = proofUploadedOnly ? "AND b.payment_proof_uploaded_at IS NOT NULL" : "";
     const { rows } = await this.db.query(
       `SELECT b.*, s.session_date, s.session_time, s.capacity
        FROM sg_bookings b
        JOIN sg_sessions s ON s.id = b.session_id
-       WHERE b.booking_status = ANY($1::text[])
+       WHERE b.booking_status = ANY($1::text[]) ${proofClause}
        ORDER BY s.session_date, s.session_time, b.created_at
        LIMIT 200`,
       [statuses],
     );
-    return rows.map((r) => this.bookingPublic(r));
+    return Promise.all(rows.map((r) => this.bookingPublicWithRemaining(r)));
   }
 
   remainingSeats(sessionId: string, excludeBookingId?: string) {
@@ -221,11 +239,17 @@ export class SocialGamesService {
     if (!/^\d{6,15}$/.test(phone)) {
       throw new BadRequestException("Valid phone number is required");
     }
-    const paid = Boolean(body.markPaid);
-    if (paid) {
-      const { remaining } = await this.seatsForSession(body.sessionId);
-      if (partySize > remaining) throw new ConflictException("Not enough seats remaining");
+    const session = await this.sessionRow(body.sessionId);
+    const sessionDate = pgDateToIso(session.session_date);
+    if (session.closed) {
+      throw new BadRequestException("This session is closed for booking");
     }
+    if (!isSessionUpcoming(sessionDate, session.session_time)) {
+      throw new BadRequestException("This session is no longer open for booking");
+    }
+    const paid = Boolean(body.markPaid);
+    const { remaining } = await this.seatsForSession(body.sessionId);
+    if (partySize > remaining) throw new ConflictException("Not enough seats remaining");
 
     const guestId = await this.upsertGuest(body.dialCode, phone, body.guestName);
     const id = `sg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -248,7 +272,6 @@ export class SocialGamesService {
           paid ? "paid" : "awaiting_payment",
         ],
       );
-      const session = await this.sessionRow(body.sessionId);
       return this.bookingPublic({ ...rows[0], session_date: session.session_date, session_time: session.session_time, capacity: session.capacity });
     } catch (err: unknown) {
       if (err && typeof err === "object" && "code" in err && (err as { code: string }).code === "23505") {
@@ -288,8 +311,8 @@ export class SocialGamesService {
     if (current.booking_status !== "pending_payment") {
       throw new BadRequestException("Only pending payment orders can be confirmed");
     }
-    const { remaining } = await this.seatsForSession(String(current.session_id));
     const partySize = Number(current.party_size);
+    const { remaining } = await this.seatsForSession(String(current.session_id), id);
     if (partySize > remaining) {
       throw new ConflictException("位置不足");
     }
@@ -337,6 +360,57 @@ export class SocialGamesService {
       [bookingId, mime, data],
     );
     return { ok: true as const, paymentProofUploaded: true };
+  }
+
+  async cancelBooking(actor: { id: string; label: string }, id: string) {
+    const { rows } = await this.db.query(`SELECT * FROM sg_bookings WHERE id = $1`, [id]);
+    if (rows.length === 0) throw new NotFoundException();
+    const current = rows[0];
+    if (current.booking_status === "cancelled") {
+      throw new BadRequestException("Booking is already cancelled");
+    }
+    if (current.booking_status !== "pending_payment") {
+      throw new BadRequestException("Only bookings awaiting approval can be cancelled");
+    }
+    const { rows: updated } = await this.db.query(
+      `UPDATE sg_bookings SET booking_status = 'cancelled', payment_status = 'cancelled' WHERE id = $1 RETURNING *`,
+      [id],
+    );
+    const session = await this.sessionRow(String(current.session_id));
+    const out = await this.bookingPublicWithRemaining({
+      ...updated[0],
+      session_date: session.session_date,
+      session_time: session.session_time,
+      capacity: session.capacity,
+    });
+    await this.audit.log({
+      system: "social_games",
+      actorId: actor.id,
+      actorLabel: actor.label,
+      action: "cancel_booking",
+      entityType: "booking",
+      entityId: id,
+    });
+    return out;
+  }
+
+  async sessionPaidPlayers(sessionId: string) {
+    const { rows: sess } = await this.db.query<{ session_date: Date; session_time: string; capacity: number }>(
+      `SELECT session_date, session_time, capacity FROM sg_sessions WHERE id = $1`,
+      [sessionId],
+    );
+    if (sess.length === 0) throw new NotFoundException("Session not found");
+    const { rows } = await this.db.query(
+      `SELECT b.*, s.session_date, s.session_time, s.capacity
+       FROM sg_bookings b
+       JOIN sg_sessions s ON s.id = b.session_id
+       WHERE b.session_id = $1 AND b.booking_status = ANY($2::text[])
+       ORDER BY b.created_at`,
+      [sessionId, ["paid", "checked_in"]],
+    );
+    const date = pgDateToIso(sess[0].session_date);
+    const players = await Promise.all(rows.map((r) => this.bookingPublicWithRemaining(r)));
+    return { sessionId, date, time: sess[0].session_time, capacity: sess[0].capacity, players };
   }
 
   async adminGetPaymentProof(bookingId: string) {
@@ -422,7 +496,7 @@ export class SocialGamesService {
     return out;
   }
 
-  async listSessions() {
+  async listSessions(opts?: { guestBookableOnly?: boolean }) {
     const { rows } = await this.db.query(
       `SELECT s.*,
         (SELECT COALESCE(SUM(party_size), 0) FROM sg_bookings b
@@ -430,14 +504,16 @@ export class SocialGamesService {
        FROM sg_sessions s ORDER BY session_date, session_time`,
       [[...OCCUPIES_SEAT_STATUSES]],
     );
-    return rows.map((r) => ({
+    const mapped = rows.map((r) => ({
       id: r.id,
-      date: this.dateIso(r.session_date),
+      date: pgDateToIso(r.session_date),
       time: r.session_time,
       capacity: r.capacity,
       booked: Number(r.booked),
       closed: r.closed,
     }));
+    if (!opts?.guestBookableOnly) return mapped;
+    return mapped.filter((s) => !s.closed && isSessionUpcoming(s.date, s.time));
   }
 
   async createSession(
@@ -510,12 +586,18 @@ export class SocialGamesService {
 
   async getPublishedContent() {
     const { rows } = await this.db.query<{ published_payload: unknown }>(`SELECT published_payload FROM sg_content WHERE id = 1`);
-    return rows[0]?.published_payload ?? {};
+    const payload = rows[0]?.published_payload ?? {};
+    return typeof payload === "object" && payload !== null && !Array.isArray(payload)
+      ? sgSanitizeContentPayload(payload as Record<string, unknown>)
+      : payload;
   }
 
   async getDraftContent() {
     const { rows } = await this.db.query<{ draft_payload: unknown }>(`SELECT draft_payload FROM sg_content WHERE id = 1`);
-    return rows[0]?.draft_payload ?? {};
+    const payload = rows[0]?.draft_payload ?? {};
+    return typeof payload === "object" && payload !== null && !Array.isArray(payload)
+      ? sgSanitizeContentPayload(payload as Record<string, unknown>)
+      : payload;
   }
 
   async saveDraft(actor: { id: string; label: string }, payload: unknown) {
@@ -588,14 +670,17 @@ export class SocialGamesService {
       session_date: Date;
       session_time: string;
       capacity: number;
-    }>(`SELECT session_date, session_time, capacity FROM sg_sessions WHERE id = $1`, [id]);
+      closed: boolean;
+    }>(`SELECT session_date, session_time, capacity, closed FROM sg_sessions WHERE id = $1`, [id]);
     if (rows.length === 0) throw new NotFoundException("Session not found");
     return rows[0];
   }
 
-  private dateIso(d: Date | string): string {
-    if (d instanceof Date) return d.toISOString().slice(0, 10);
-    return String(d).slice(0, 10);
+  private async bookingPublicWithRemaining(row: Record<string, unknown>) {
+    const base = this.bookingPublic(row);
+    const sessionKey = String(row.session_id ?? base.sessionId);
+    const { remaining, capacity } = await this.seatsForSession(sessionKey);
+    return { ...base, remainingSeats: remaining, capacity };
   }
 
   private guestOrderPublic(row: ReturnType<typeof this.bookingPublic>) {
@@ -624,7 +709,7 @@ export class SocialGamesService {
       bookingStatusLabelEn: pending
         ? row.paymentProofUploaded
           ? "Booking is being processed"
-          : "Awaiting payment"
+          : "Pending payment"
         : row.bookingStatus === "paid"
           ? "Paid"
           : row.bookingStatus === "cancelled"
@@ -656,7 +741,7 @@ export class SocialGamesService {
     return {
       id: String(row.id),
       sessionId: row.session_id,
-      date: this.dateIso(row.session_date as Date),
+      date: pgDateToIso(row.session_date as Date),
       time: row.session_time,
       guestName: row.guest_name,
       dialCode: row.dial_code,
